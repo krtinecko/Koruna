@@ -1,10 +1,12 @@
+import * as ImagePicker from 'expo-image-picker';
+import {ImageManipulator,SaveFormat} from 'expo-image-manipulator';
 import {KorunaLogo} from './Brand';
 import {installments} from './installments.mjs';
 import {AmountPad} from './AmountPad';
 import {Theme,useDark} from './theme';
 import {Cards} from './Cards';
 import React,{useEffect,useRef,useState} from 'react';
-import {AccessibilityInfo,useWindowDimensions,Animated,ActivityIndicator,Alert,AppState,Pressable,RefreshControl,ScrollView,StatusBar,StyleSheet,Text,TextInput,View} from 'react-native';
+import {AccessibilityInfo,useWindowDimensions,Animated,ActivityIndicator,Alert,AppState,Image,Pressable,RefreshControl,ScrollView,StatusBar,StyleSheet,Text,TextInput,View} from 'react-native';
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
 import Storage from 'expo-sqlite/kv-store';
 import {randomUUID} from 'expo-crypto';
@@ -59,16 +61,37 @@ function Settings({dark,setMode,action,run,name,go,balanceControls}){
 }
 const avatars={initials:['Iniciály',null,'#ffe778'],fox:['Liška','🦊','#ffcf9c'],panda:['Panda','🐼','#c9decb'],cat:['Kočka','🐱','#ead1ee'],owl:['Sova','🦉','#c2dcec'],bear:['Medvěd','🐻','#e5cdab']};
 function Avatar({account}){
+  if(account.avatar?.startsWith('data:image/jpeg;base64,')){
+    return <Image accessibilityLabel="Vlastní profilovka" source={{uri:account.avatar}} style={{width:46,height:46,borderRadius:23}}/>;
+  }
   const [label,symbol,color]=avatars[account.avatar]||avatars.initials;
   return <View accessibilityLabel={label} style={{width:46,height:46,borderRadius:23,alignItems:'center',justifyContent:'center',backgroundColor:color}}>
     <Text style={{fontWeight:'800',fontSize:21,color:'#242522'}}>{symbol||account.name.slice(0,2).toUpperCase()}</Text></View>;
 }
-function AvatarPicker({account,choose,busy}){
+async function pickPhoto(){
+  const picked=await ImagePicker.launchImageLibraryAsync({mediaTypes:['images'],allowsEditing:true,aspect:[1,1],quality:1});
+  if(picked.canceled)return null;
+  const asset=picked.assets[0];
+  const editor=ImageManipulator.manipulate(asset.uri);
+  let rendered;
+  try{
+    const side=Math.min(asset.width,asset.height);
+    if(side>0&&asset.width!==asset.height){
+      editor.crop({originX:Math.floor((asset.width-side)/2),originY:Math.floor((asset.height-side)/2),width:side,height:side});
+    }
+    editor.resize({width:192,height:192});
+    rendered=await editor.renderAsync();
+    const photo=await rendered.saveAsync({format:SaveFormat.JPEG,compress:0.78,base64:true});
+    if(!photo.base64)throw Error('Fotku se nepodařilo načíst.');
+    return 'data:image/jpeg;base64,'+photo.base64;
+  }finally{rendered?.release();editor.release()}
+}
+function AvatarPicker({account,choose,busy,upload}){
   const s=useStyles();
   return <><Text style={s.h2}>Profilovka</Text><View style={s.tools}>{Object.entries(avatars).map(([id,[label]])=>
     <Pressable key={id} accessibilityRole="radio" accessibilityState={{checked:id===(account.avatar||'initials')}} accessibilityLabel={label} disabled={busy} onPress={()=>choose(id)}
       style={{padding:4,borderRadius:30,borderWidth:2,borderColor:id===(account.avatar||'initials')?'#c3a300':'transparent'}}>
-      <Avatar account={{...account,avatar:id}}/></Pressable>)}</View></>;
+      <Avatar account={{...account,avatar:id}}/></Pressable>)}</View><Button title="Vybrat fotku z galerie" onPress={upload} disabled={busy} light/></>;
 }
 function centsOrZero(value){try{return cents(value)}catch{return 0}}
 function Schedule({rows}){
@@ -303,6 +326,10 @@ function Bank({dark,setMode}){
   }catch(e){setError(e.message)}}
   const action=(title,fn,light=false)=><Button title={title} onPress={fn} light={light} disabled={busy}/>;
   const balanceForm=editing&&<View style={s.panel}><Text style={s.h2}>Upravit zůstatek</Text><AmountPad label="Nový celkový zůstatek v Kč" value={desired} onChangeText={setDesired}/><View style={s.tools}>{action('Uložit částku',()=>run(applyBalance))}{action('Zrušit',()=>setEditing(false),true)}</View></View>;
+  async function changeAvatar(choice){
+    if(cloud){await result(cloud.rpc('koruna_avatar',{choice}));await refresh();return}
+    await save({...data,accounts:data.accounts.map(a=>a.name===name?{...a,avatar:choice}:a)});
+  }
   function renderPage(page){return (<ScrollView key={page} nestedScrollEnabled keyboardShouldPersistTaps="handled" contentContainerStyle={[s.body,!account&&{flexGrow:1,justifyContent:'center',paddingHorizontal:28}]} refreshControl={account?<RefreshControl refreshing={busy} onRefresh={()=>run(refresh)}/>:undefined}>
     {!!error&&<Text accessibilityRole="alert" style={s.error}>{error}</Text>}
     {!ready?(busy?<ActivityIndicator/>:action('Zkusit znovu',()=>run(start))):!account?<><View style={{flexDirection:'row',alignItems:'center',justifyContent:'center',paddingVertical:36,gap:12}}><KorunaLogo size={48}/><Text style={s.title}>Koruna</Text></View>
@@ -343,10 +370,14 @@ function Bank({dark,setMode}){
       const row={id:token,from:borrow?'#loan':name,to:borrow?name:'#loan',amount:units,time:new Date().toISOString()};
       await save({...data,accounts:data.accounts.map(a=>a.name===name?{...a,debt,balance,loan_plan:borrow?{id:token,principal:units,months,start:row.time.slice(0,10)}:a.loan_plan}:a),history:[row,...data.history]});
     }}/>
-    <Pressable accessibilityRole="button" onPress={()=>go('Karty')} style={s.cardLink}><View><Text style={s.h2}>Moje karty</Text><Label>Počet karet: {1+Object.keys(account.cards||{}).length}</Label></View><KorunaLogo size={40}/></Pressable><View style={s.section}><Text style={s.h2}>Poslední pohyby</Text><Pressable onPress={()=>go('Historie')}><Text style={s.link}>Celá historie →</Text></Pressable></View><Rows rows={rows.slice(0,3)} name={name}/>{action('Analytika pohybů',()=>go('Analytika'),true)}</>}
-    {page==='Platby'&&<><Label>K dispozici máš {money(account.balance)}.</Label><View style={s.panel}><Field label="Přezdívka příjemce" placeholder="např. nina" value={target} onChangeText={setTarget}/>{!cloud&&action('Vybrat @'+(name==='alex'?'nina':'alex'),()=>setTarget(name==='alex'?'nina':'alex'),true)}<AmountPad label="Částka v Kč" value={amount} onChangeText={setAmount}/>{action('Zkontrolovat převod →',review)}</View></>}
+    <Pressable accessibilityRole="button" onPress={()=>go('Karty')} style={s.cardLink}><View><Text style={s.h2}>Moje karty</Text><Label>Počet karet: {1+Object.keys(account.cards||{}).length}</Label></View><KorunaLogo size={40}/></Pressable><View style={s.section}><Text style={s.h2}>Poslední pohyby</Text><Pressable onPress={()=>go('Historie')}><Text style={s.link}>Celá historie →</Text></Pressable></View><Rows rows={rows.slice(0,3)} name={name}/></>}
+    {page==='Platby'&&<><Pressable accessibilityRole="button" onPress={()=>go('Analytika')} style={s.cardLink}>
+      <View style={{flex:1}}><Text style={s.h2}>Analytika pohybů</Text><Label>Příjmy a výdaje podle období</Label></View>
+      <View style={{width:42,height:42,borderRadius:12,backgroundColor:'#ffe500',flexDirection:'row',alignItems:'flex-end',justifyContent:'center',paddingBottom:10,gap:3}}>
+        {[9,15,23].map(height=><View key={height} style={{height,width:5,borderRadius:2,backgroundColor:'#25241f'}}/>)}</View>
+    </Pressable><Label>K dispozici máš {money(account.balance)}.</Label><View style={s.panel}><Field label="Přezdívka příjemce" placeholder="např. nina" value={target} onChangeText={setTarget}/>{!cloud&&action('Vybrat @'+(name==='alex'?'nina':'alex'),()=>setTarget(name==='alex'?'nina':'alex'),true)}<AmountPad label="Částka v Kč" value={amount} onChangeText={setAmount}/>{action('Zkontrolovat převod →',review)}</View></>}
     {page==='Analytika'&&<Analytics rows={rows} name={name} action={action}/>}
-    {page==='Historie'&&<>{action('Analytika pohybů',()=>go('Analytika'),true)}<Field label="Hledat v pohybech" placeholder="Přezdívka nebo částka" value={query} onChangeText={setQuery}/><Rows name={name} rows={rows.filter(r=>[r.from,r.to,money(r.amount).replace(/\s/g,''),r.from==='#sim'||r.to==='#sim'?'úprava zůstatku':r.from==='koruna'?'startovní vklad':''].join(' ').includes(query.trim().toLowerCase().replace(/\s/g,'')))}/></>}
+    {page==='Historie'&&<><Field label="Hledat v pohybech" placeholder="Přezdívka nebo částka" value={query} onChangeText={setQuery}/><Rows name={name} rows={rows.filter(r=>[r.from,r.to,money(r.amount).replace(/\s/g,''),r.from==='#sim'||r.to==='#sim'?'úprava zůstatku':r.from==='koruna'?'startovní vklad':''].join(' ').includes(query.trim().toLowerCase().replace(/\s/g,'')))}/></>}
     {page==='Karty'&&<Cards key={name+(page===tab?'active':'hidden')} account={account} issued={rows.find(r=>r.from==='koruna'&&r.to===name)?.time} busy={busy}
       action={(title,fn,light)=>action(title,()=>run(fn),light)}
       onAdd={async(draft,token)=>{
@@ -370,7 +401,7 @@ function Bank({dark,setMode}){
           await save({...data,accounts:data.accounts.map(a=>a.name===name?{...a,...change}:a)});
         }
       }}/>}
-    {page==='Profil'&&<View style={s.panel}><AvatarPicker account={account} busy={busy} choose={choice=>run(async()=>{if(cloud){await result(cloud.rpc('koruna_avatar',{choice}));await refresh()}else await save({...data,accounts:data.accounts.map(a=>a.name===name?{...a,avatar:choice}:a)})})}/><Label>Majitel účtu</Label><Text style={s.h2}>@{name}</Text><Label>Tuto přezdívku může příjemce zadat při převodu.</Label>{action('Nastavení',()=>go('Nastavení'),true)}{action(cloud?'Odhlásit se':'Přepnout na @'+(name==='alex'?'nina':'alex'),()=>run(async()=>{
+    {page==='Profil'&&<View style={s.panel}><AvatarPicker account={account} busy={busy} choose={choice=>run(()=>changeAvatar(choice))} upload={()=>run(async()=>{const photo=await pickPhoto();if(photo)await changeAvatar(photo)})}/><Label>Majitel účtu</Label><Text style={s.h2}>@{name}</Text><Label>Tuto přezdívku může příjemce zadat při převodu.</Label>{action('Nastavení',()=>go('Nastavení'),true)}{action(cloud?'Odhlásit se':'Přepnout na @'+(name==='alex'?'nina':'alex'),()=>run(async()=>{
       if(cloud){await result(cloud.auth.signOut());setData(null)}else setName(name==='alex'?'nina':'alex');
       pending.current=null;setTarget('');setAmount('');setQuery('');go('Přehled')
     }),true)}</View>}
