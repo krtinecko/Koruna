@@ -1,5 +1,5 @@
 import {OverviewHero} from './OverviewHero';
-import {TransferReview} from './TransferReview';
+import {TransferReview,SavingsReview} from './TransferReview';
 import {CurrencyProvider,useCurrency} from './DisplayCurrency';
 import {currencies} from './exchangeRates.mjs';
 import * as ImagePicker from 'expo-image-picker';
@@ -150,21 +150,31 @@ function Loan({account,action,run,apply,lastBorrow}){
       {mode==='borrow'&&preview.length>0&&<><Label>Bez úroku · první splátka {money(preview[0].amount)} dne {preview[0].date}</Label>{action(expanded?'Skrýt rozpis':'Ukázat všechny splátky',()=>setExpanded(!expanded),true)}{expanded&&<Schedule rows={preview} original/>}</>}
       <View style={s.tools}>{action('Zkontrolovat',()=>run(review))}{action('Zrušit',()=>setMode(null),true)}</View></>:action(debt?'Splatit část nebo vše':'Zadat výši půjčky',open,true)}</View>;
 }
-function Savings({account,action,run,apply}){
+function Savings({account,action,run,apply,busy,error,clearError}){
   const s=useStyles();
   const {format}=useCurrency();
   const [form,setForm]=useState(null),[input,setInput]=useState('');
+  const [review,setReview]=useState(null);
   const pending=useRef(null);
   const pockets=Object.values(account.savings||{}).sort((a,b)=>a.title.localeCompare(b.title,'cs')||a.id.localeCompare(b.id));
   function open(mode,pocket){
     setForm({mode,pocket});setInput('');pending.current=null;
   }
   function closePocket(pocket){
-    Alert.alert('Zrušit spořicí účet?', 'Účet „'+pocket.title+'“ bude smazán. Veškerý zůstatek se vrátí na běžný účet.',
-      [{text:'Zpět',style:'cancel'},{text:'Smazat účet',style:'destructive',onPress:()=>run(async()=>{
-        await apply({mode:'delete',pocket:pocket.id,token:randomUUID()});
-        if(form?.pocket?.id===pocket.id){setForm(null);setInput('');pending.current=null}
-      })}]);
+    clearError();
+    setReview({pocket,token:randomUUID(),completed:false});
+  }
+  function dismissReview(){
+    if(busy)return;
+    setReview(null);clearError();
+  }
+  function confirmClose(){
+    if(!review||review.completed||busy)return;
+    return run(async()=>{
+      await apply({mode:'delete',pocket:review.pocket.id,token:review.token});
+      if(form?.pocket?.id===review.pocket.id){setForm(null);setInput('');pending.current=null}
+      setReview({...review,completed:true});
+    });
   }
   async function submit(){
     const create=form.mode==='create';
@@ -184,7 +194,8 @@ function Savings({account,action,run,apply}){
       {form.mode==='create'?<Field label="Název spoření" maxLength={32} placeholder="Např. Na nový počítač" value={input} onChangeText={setInput}/>:<>
       <Label>{form.mode==='deposit'?'Z běžného účtu na spoření':'Ze spoření na běžný účet'}</Label>
       <AmountPad label="Částka v Kč" value={input} onChangeText={setInput}/></>}
-      <View style={s.tools}>{action(form.mode==='create'?'Založit účet':'Potvrdit převod',()=>run(submit))}{action('Zrušit',()=>setForm(null),true)}</View></View>}</>;
+      <View style={s.tools}>{action(form.mode==='create'?'Založit účet':'Potvrdit převod',()=>run(submit))}{action('Zrušit',()=>setForm(null),true)}</View></View>}
+    {review&&<SavingsReview review={review} format={format} busy={busy} error={error} onConfirm={confirmClose} onClose={dismissReview}/>}</>;
 }
 function summarize(rows,name,period,now=new Date()){
   const start=new Date(now.getFullYear(),now.getMonth()-(period==='last'?1:0),1);
@@ -392,7 +403,7 @@ function Bank({dark,setMode}){
       {action(register?'Už mám účet':'Vytvořit nový účet',()=>{setRegister(!register);setError('');setShowPassword(false)},true)}</View></>:<>
     {page!=='Přehled'&&<Text style={s.title}>{page}</Text>}
     {page==='Přehled'&&<><OverviewHero balance={account.balance} onPayment={()=>go('Platby')}/>
-    <Savings key={name} account={account} action={action} run={run} apply={async({mode,pocket,title,units,token})=>{
+    <Savings key={name} account={account} action={action} run={run} busy={busy} error={error} clearError={()=>setError('')} apply={async({mode,pocket,title,units,token})=>{
       const create=mode==='create',deposit=mode==='deposit';
       if(cloud){
         if(mode==='delete')await result(cloud.rpc('koruna_close_savings',{pocket,token}));

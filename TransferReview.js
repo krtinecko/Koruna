@@ -6,6 +6,32 @@ import {money} from './bank.mjs';
 import {useDark} from './theme';
 
 export function TransferReview({payment,busy,error,onConfirm,onClose}){
+  return <ReviewScreen completed={payment.sent} title="Kontrola platby"
+    caption={payment.sent?'Virtuální platba odeslána':'Částka převodu'}
+    amount={money(payment.units)} subtitle={'@'+payment.to} symbol="↗"
+    detailsTitle="Údaje o platbě" details={[
+      {label:'Z účtu',value:'Běžný účet',note:'@'+payment.from},
+      {label:'Příjemce',value:'@'+payment.to},
+      {label:'Typ platby',value:'Virtuální převod'}
+    ]} confirmLabel="Potvrdit a odeslat platbu" cancelLabel="Upravit platbu"
+    busy={busy} error={error} onConfirm={onConfirm} onClose={onClose}/>;
+}
+
+export function SavingsReview({review,format,busy,error,onConfirm,onClose}){
+  const pocket=review.pocket;
+  return <ReviewScreen completed={review.completed} title="Zrušení spoření"
+    caption={review.completed?'Spořicí účet zrušen':'Zůstatek spořicího účtu'}
+    amount={review.completed?pocket.title:format(pocket.balance)}
+    subtitle={review.completed?'Zůstatek vrácen na běžný účet':pocket.title} symbol="−"
+    detailsTitle="Údaje o zrušení" details={[
+      {label:'Spořicí účet',value:pocket.title},
+      {label:'Vrácení zůstatku',value:'Běžný účet'},
+      {label:'Akce',value:'Zrušení virtuálního účtu'}
+    ]} confirmLabel="Potvrdit a smazat účet" cancelLabel="Zrušit"
+    busy={busy} error={error} onConfirm={onConfirm} onClose={onClose}/>;
+}
+
+function ReviewScreen({completed,title,caption,amount,subtitle,symbol,detailsTitle,details,confirmLabel,cancelLabel,busy,error,onConfirm,onClose}){
   const dark=useDark();
   const colors=dark?{
     page:'#141518',surface:'#232529',ink:'#f4f3ed',muted:'#b9bdc1',
@@ -15,57 +41,49 @@ export function TransferReview({payment,busy,error,onConfirm,onClose}){
     accent:'#fff1ae',divider:'#eeede7',error:'#a72830'
   };
   const ink={color:colors.ink},muted={color:colors.muted};
-  const sent=payment.sent;
   return <Modal visible animationType="slide" onRequestClose={onClose}>
     <SafeAreaView style={[s.page,{backgroundColor:colors.page}]}>
       <View style={s.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel={sent?'Hotovo':'Zpět'}
+        <Pressable accessibilityRole="button" accessibilityLabel={completed?'Hotovo':'Zpět'}
           disabled={busy} onPress={onClose} style={[s.back,{backgroundColor:colors.surface}]}>
-          <Text style={[s.backText,ink]}>{sent?'×':'‹'}</Text>
+          <Text style={[s.backText,ink]}>{completed?'×':'‹'}</Text>
         </Pressable>
-        <Text style={[s.headerTitle,ink]}>{sent?'Potvrzení':'Kontrola platby'}</Text>
+        <Text style={[s.headerTitle,ink]}>{completed?'Potvrzení':title}</Text>
         <KorunaLogo size={38}/>
       </View>
       <ScrollView style={{flex:1}} contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
         <View style={[s.amountCard,{backgroundColor:colors.accent}]}>
           <View accessibilityElementsHidden style={s.badge}>
-            <Text style={s.badgeText}>{sent?'✓':'↗'}</Text>
+            <Text style={s.badgeText}>{completed?'✓':symbol}</Text>
           </View>
-          <Text style={[s.caption,ink]}>{sent?'Virtuální platba odeslána':'Částka převodu'}</Text>
-          <Text numberOfLines={1} adjustsFontSizeToFit style={[s.amount,ink]}>{money(payment.units)}</Text>
-          <Text style={[s.caption,muted]}>@{payment.to}</Text>
+          <Text style={[s.caption,ink]}>{caption}</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={[s.amount,ink]}>{amount}</Text>
+          <Text style={[s.caption,muted]}>{subtitle}</Text>
         </View>
         <View style={[s.details,{backgroundColor:colors.surface}]}>
-          <Text style={[s.sectionTitle,ink]}>Údaje o platbě</Text>
-          <View style={s.detailRow}>
-            <Text style={[s.caption,muted]}>Z účtu</Text>
-            <View style={{flex:1,alignItems:'flex-end'}}>
-              <Text style={[s.detailValue,ink]}>Běžný účet</Text>
-              <Text style={[s.caption,muted]}>@{payment.from}</Text>
+          <Text style={[s.sectionTitle,ink]}>{detailsTitle}</Text>
+          {details.map(({label,value,note},index)=><React.Fragment key={label}>
+            {index>0&&<View style={[s.divider,{backgroundColor:colors.divider}]}/>}
+            <View style={s.detailRow}>
+              <Text style={[s.caption,muted]}>{label}</Text>
+              <View style={{flex:1,alignItems:'flex-end'}}>
+                <Text style={[s.detailValue,ink,{textAlign:'right'}]}>{value}</Text>
+                {note&&<Text style={[s.caption,muted]}>{note}</Text>}
+              </View>
             </View>
-          </View>
-          <View style={[s.divider,{backgroundColor:colors.divider}]}/>
-          <View style={s.detailRow}>
-            <Text style={[s.caption,muted]}>Příjemce</Text>
-            <Text style={[s.detailValue,ink,{flex:1,textAlign:'right'}]}>@{payment.to}</Text>
-          </View>
-          <View style={[s.divider,{backgroundColor:colors.divider}]}/>
-          <View style={s.detailRow}>
-            <Text style={[s.caption,muted]}>Typ platby</Text>
-            <Text style={[s.detailValue,ink]}>Virtuální převod</Text>
-          </View>
+          </React.Fragment>)}
         </View>
         {!!error&&<Text accessibilityRole="alert" style={[s.error,{color:colors.error,backgroundColor:colors.surface}]}>{error}</Text>}
       </ScrollView>
       <View style={s.footer}>
         <Pressable accessibilityRole="button" accessibilityState={{disabled:busy,busy}}
-          disabled={busy} onPress={sent?onClose:onConfirm}
+          disabled={busy} onPress={completed?onClose:onConfirm}
           style={({pressed})=>[s.primary,(pressed||busy)&&{opacity:0.62}]}>
-          {busy?<ActivityIndicator color="#24241f"/>:<Text style={s.primaryText}>{sent?'Hotovo':'Potvrdit a odeslat platbu'}</Text>}
-          {!busy&&<Text style={s.primaryText}>{sent?'✓':'↗'}</Text>}
+          {busy?<ActivityIndicator color="#24241f"/>:<Text style={s.primaryText}>{completed?'Hotovo':confirmLabel}</Text>}
+          {!busy&&<Text style={s.primaryText}>{completed?'✓':symbol}</Text>}
         </Pressable>
-        {!sent&&<Pressable accessibilityRole="button" disabled={busy} onPress={onClose} style={s.secondary}>
-          <Text style={[s.caption,muted]}>Upravit platbu</Text>
+        {!completed&&<Pressable accessibilityRole="button" disabled={busy} onPress={onClose} style={s.secondary}>
+          <Text style={[s.caption,muted]}>{cancelLabel}</Text>
         </Pressable>}
       </View>
     </SafeAreaView>
