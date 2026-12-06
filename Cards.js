@@ -1,3 +1,4 @@
+import {KorunaLogo} from './Brand';
 import React,{useState,useRef} from 'react';
 import {View,Text,Pressable,TextInput,StyleSheet} from 'react-native';
 import {randomUUID} from 'expo-crypto';
@@ -14,7 +15,7 @@ function Face({card,owner,revealed}){
   const finish=finishes[card.shade];
   return <View style={[s.face,{backgroundColor:finish.base}]}>
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>{Array.from({length:9},(_,i)=><View key={i} style={[s.arc,{right:-112+i*7,top:-90+i*4,borderColor:finish.foil}]}/>)}</View>
-    <View style={s.line}><Text style={s.brand}>KORUNA</Text><Text style={s.micro}>LARP EDITION</Text></View>
+    <View style={s.line}><View style={{flexDirection:'row',alignItems:'center',gap:5}}><KorunaLogo size={34} plain/><Text style={s.brand}>KORUNA</Text></View><Text style={s.micro}>LARP EDITION</Text></View>
     <View style={s.chip}><View style={s.contact}/><View style={s.contact}/></View>
     <Text adjustsFontSizeToFit numberOfLines={1} style={s.number}>{revealed?cardNumber(card):maskedCardNumber(card)}</Text>
     <View style={s.line}><Text numberOfLines={1} style={s.holder}>@{owner.toUpperCase()}</Text>{card.scheme==='Visa'?<Text style={s.visa}>VISA</Text>:card.scheme==='American Express'?<Text style={[s.micro,{fontWeight:'900',textAlign:'right',fontSize:14}]}>AMERICAN{'\n'}EXPRESS</Text>:<View style={{alignItems:'center'}}><View style={{flexDirection:'row'}}><View style={[s.disc,{backgroundColor:'#eb4147'}]}/><View style={[s.disc,{backgroundColor:'#ffb53d',marginLeft:-10,opacity:0.94}]}/></View><Text style={s.micro}>mastercard</Text></View>}</View>

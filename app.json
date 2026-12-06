@@ -5,7 +5,12 @@
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "android": {
-      "package": "cz.koruna.simulator"
-    }
+      "package": "cz.koruna.simulator",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/koruna-foreground.png",
+        "backgroundColor": "#FFE500"
+      }
+    },
+    "icon": "./assets/koruna-badge.png"
   }
 }

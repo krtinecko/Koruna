@@ -1,3 +1,4 @@
+import {KorunaLogo} from './Brand';
 import {installments} from './installments.mjs';
 import {AmountPad} from './AmountPad';
 import {Theme,useDark} from './theme';
@@ -190,7 +191,7 @@ function Launch({onDone}){
   },[intro,onDone]);
   return <View style={{flex:1,alignItems:'center',justifyContent:'center',backgroundColor:'#171819'}}><StatusBar barStyle="light-content"/>
     <Animated.View style={{alignItems:'center',gap:12,opacity:intro,transform:[{scale:intro.interpolate({inputRange:[0,1],outputRange:[0.9,1]})}]}}>
-      <Text style={{overflow:'hidden',backgroundColor:'#ffe500',borderRadius:18,paddingVertical:8,paddingHorizontal:18,fontSize:38,fontWeight:'900',color:'#25251e'}}>K</Text>
+      <KorunaLogo size={76}/>
       <Text style={{fontWeight:'800',color:'white',fontSize:30}}>Koruna</Text>
     </Animated.View></View>;
 }
@@ -267,10 +268,10 @@ function Bank({dark,setMode}){
   const action=(title,fn,light=false)=><Button title={title} onPress={fn} light={light} disabled={busy}/>;
   const balanceForm=editing&&<View style={s.panel}><Text style={s.h2}>Upravit zůstatek</Text><AmountPad label="Nový celkový zůstatek v Kč" value={desired} onChangeText={setDesired}/><View style={s.tools}>{action('Uložit částku',()=>run(applyBalance))}{action('Zrušit',()=>setEditing(false),true)}</View></View>;
   if(!introDone)return <Launch onDone={setIntroDone}/>;
-  return <SafeAreaView style={s.page}><StatusBar barStyle={dark?"light-content":"dark-content"}/>{account&&<View style={s.header}>{account?<Pressable accessibilityLabel="Otevřít profil" accessibilityRole="button" onPress={()=>go('Profil')} style={[s.identity,{flex:1,minWidth:0}]}><Avatar account={account}/><View style={{flex:1}}><Label>Vítej v Koruně</Label><Text numberOfLines={1} style={s.h2}>{name}</Text></View></Pressable>:<View style={s.identity}><Text style={s.mark}>K</Text><Text style={s.logo}>Koruna</Text></View>}<Text style={s.tag}>{cloud?'ONLINE SIMULÁTOR':'LOKÁLNÍ DEMO'}</Text></View>}
+  return <SafeAreaView style={s.page}><StatusBar barStyle={dark?"light-content":"dark-content"}/>{account&&<View style={s.header}>{account?<Pressable accessibilityLabel="Otevřít profil" accessibilityRole="button" onPress={()=>go('Profil')} style={[s.identity,{flex:1,minWidth:0}]}><Avatar account={account}/><View style={{flex:1}}><Label>Vítej v Koruně</Label><Text numberOfLines={1} style={s.h2}>{name}</Text></View></Pressable>:<View style={s.identity}><KorunaLogo size={48}/><Text style={s.logo}>Koruna</Text></View>}<Text style={s.tag}>{cloud?'ONLINE SIMULÁTOR':'LOKÁLNÍ DEMO'}</Text></View>}
     <ScrollView key={tab} keyboardShouldPersistTaps="handled" contentContainerStyle={[s.body,!account&&{flexGrow:1,justifyContent:'center',paddingHorizontal:28}]} refreshControl={account?<RefreshControl refreshing={busy} onRefresh={()=>run(refresh)}/>:undefined}>
     {!!error&&<Text accessibilityRole="alert" style={s.error}>{error}</Text>}
-    {!ready?(busy?<ActivityIndicator/>:action('Zkusit znovu',()=>run(start))):!account?<><View style={{alignItems:'center',paddingVertical:36,gap:9}}><Text style={s.mark}>K</Text><Text style={s.title}>Koruna</Text></View>
+    {!ready?(busy?<ActivityIndicator/>:action('Zkusit znovu',()=>run(start))):!account?<><View style={{flexDirection:'row',alignItems:'center',justifyContent:'center',paddingVertical:36,gap:12}}><KorunaLogo size={48}/><Text style={s.title}>Koruna</Text></View>
       <View style={{gap:14}}><Text style={s.h2}>{register?'Vytvořit účet':'Přihlášení'}</Text>
       <Field label="Přezdívka" value={login} onChangeText={setLogin} placeholder="Tvoje přezdívka"/>
       <Field label="Heslo" secureTextEntry={!showPassword} value={password} onChangeText={setPassword}/>
@@ -308,7 +309,7 @@ function Bank({dark,setMode}){
       const row={id:token,from:borrow?'#loan':name,to:borrow?name:'#loan',amount:units,time:new Date().toISOString()};
       await save({...data,accounts:data.accounts.map(a=>a.name===name?{...a,debt,balance,loan_plan:borrow?{id:token,principal:units,months,start:row.time.slice(0,10)}:a.loan_plan}:a),history:[row,...data.history]});
     }}/>
-    <Pressable accessibilityRole="button" onPress={()=>go('Karty')} style={s.cardLink}><View><Text style={s.h2}>Moje karty</Text><Label>Počet karet: {1+Object.keys(account.cards||{}).length}</Label></View><Text style={s.cardIcon}>K  /</Text></Pressable><View style={s.section}><Text style={s.h2}>Poslední pohyby</Text><Pressable onPress={()=>go('Historie')}><Text style={s.link}>Celá historie →</Text></Pressable></View><Rows rows={rows.slice(0,3)} name={name}/>{action('Analytika pohybů',()=>go('Analytika'),true)}</>}
+    <Pressable accessibilityRole="button" onPress={()=>go('Karty')} style={s.cardLink}><View><Text style={s.h2}>Moje karty</Text><Label>Počet karet: {1+Object.keys(account.cards||{}).length}</Label></View><KorunaLogo size={40}/></Pressable><View style={s.section}><Text style={s.h2}>Poslední pohyby</Text><Pressable onPress={()=>go('Historie')}><Text style={s.link}>Celá historie →</Text></Pressable></View><Rows rows={rows.slice(0,3)} name={name}/>{action('Analytika pohybů',()=>go('Analytika'),true)}</>}
     {tab==='Platby'&&<><Label>K dispozici máš {money(account.balance)}.</Label><View style={s.panel}><Field label="Přezdívka příjemce" placeholder="např. nina" value={target} onChangeText={setTarget}/>{!cloud&&action('Vybrat @'+(name==='alex'?'nina':'alex'),()=>setTarget(name==='alex'?'nina':'alex'),true)}<AmountPad label="Částka v Kč" value={amount} onChangeText={setAmount}/>{action('Zkontrolovat převod →',review)}</View></>}
     {tab==='Analytika'&&<Analytics rows={rows} name={name} action={action}/>}
     {tab==='Historie'&&<>{action('Analytika pohybů',()=>go('Analytika'),true)}<Field label="Hledat v pohybech" placeholder="Přezdívka nebo částka" value={query} onChangeText={setQuery}/><Rows name={name} rows={rows.filter(r=>[r.from,r.to,money(r.amount).replace(/\s/g,''),r.from==='#sim'||r.to==='#sim'?'úprava zůstatku':r.from==='koruna'?'startovní vklad':''].join(' ').includes(query.trim().toLowerCase().replace(/\s/g,'')))}/></>}
