@@ -1,0 +1,19 @@
+{
+  "name": "koruna-simulator",
+  "version": "1.0.0",
+  "private": true,
+  "main": "node_modules/expo/AppEntry.js",
+  "scripts": {
+    "start": "expo start"
+  },
+  "dependencies": {
+    "expo": "~56.0.0",
+    "expo-crypto": "~56.0.0",
+    "react": "19.2.3",
+    "react-native": "~0.85.0",
+    "expo-sqlite": "~56.0.0",
+    "react-native-safe-area-context": "~5.7.0",
+    "@supabase/supabase-js": "^2.100.0",
+    "react-native-url-polyfill": "^3.0.0"
+  }
+}

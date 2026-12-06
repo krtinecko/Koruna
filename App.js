@@ -1,0 +1,125 @@
+import React,{useEffect,useRef,useState} from 'react';
+import {ActivityIndicator,Alert,AppState,Pressable,RefreshControl,ScrollView,StatusBar,StyleSheet,Text,TextInput,View} from 'react-native';
+import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
+import Storage from 'expo-sqlite/kv-store';
+import {randomUUID} from 'expo-crypto';
+import {cents,initialDemo,money,transfer,setDemoBalance} from './bank.mjs';
+import {cloud,result,wallet} from './cloud';
+
+const tabs=[['Přehled','◈'],['Platby','⇄'],['Historie','◷'],['Karta','▤'],['Profil','◎']];
+const localKey='koruna.demo.v1';
+function Label({children,style}) {return <Text style={[s.label,style]}>{children}</Text>}
+function Button({title,onPress,light=false,disabled=false}) {
+  return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={({pressed})=>[s.button,light&&s.light,(disabled||pressed)&&{opacity:0.6}]}><Text style={s.buttonText}>{title}</Text></Pressable>
+}
+function Field({label,...props}) {
+  return <View style={{gap:6}}><Label>{label}</Label><TextInput accessibilityLabel={label} autoCapitalize="none" autoCorrect={false} placeholderTextColor="#66776e" style={s.input} {...props}/></View>
+}
+function Art(){return <View pointerEvents="none" style={StyleSheet.absoluteFill}>{[0,1,2,3].map(i=><View key={i} style={[s.ring,{right:-154+i*17,top:-118+i*3}]}/>)}</View>}
+function Rows({rows,name}) {
+  if(!rows.length) return <Label>Žádné odpovídající pohyby.</Label>;
+  return <View style={s.panel}>{rows.map(row=>{
+    const incoming=row.to===name;
+    const other=incoming?row.from:row.to;
+    return <View key={row.id} style={s.row}><Text style={[s.arrow,incoming&&{backgroundColor:'#dbf5e4'}]}>{incoming?'↙':'↗'}</Text><View style={{flex:1}}><Text style={s.bold}>{other==='#sim'?'Úprava zůstatku':other==='koruna'?'Startovní vklad':'@'+other}</Text><Label>{new Date(row.time).toLocaleDateString('cs-CZ')}</Label></View><Text style={[s.bold,{color:incoming?'#136541':'#172e24'}]}>{incoming?'+':'−'}{money(row.amount)}</Text></View>
+  })}</View>
+}
+function Bank(){
+  const [data,setData]=useState(null),[name,setName]=useState('alex'),[tab,setTab]=useState('Přehled');
+  const [busy,setBusy]=useState(false),[ready,setReady]=useState(false),[error,setError]=useState('');
+  const [target,setTarget]=useState(''),[amount,setAmount]=useState(''),[query,setQuery]=useState('');
+  const [login,setLogin]=useState(''),[password,setPassword]=useState(''),[register,setRegister]=useState(false);
+  const [editing,setEditing]=useState(false),[desired,setDesired]=useState('');
+  const balanceRequest=useRef(null);
+  const lock=useRef(false),pending=useRef(null);
+  async function run(fn){
+    if(lock.current)return;
+    lock.current=true;setBusy(true);setError('');
+    try{await fn()}catch(e){setError(e.message||'Akci se nepodařilo dokončit.')}finally{lock.current=false;setBusy(false)}
+  }
+  async function refresh(){
+    if(cloud){const next=await wallet();setName(next.accounts[0].name);setData(next)}
+    else {const raw=await Storage.getItem(localKey);const next=raw?JSON.parse(raw):initialDemo();if(!raw) await save(next);else setData(next)}
+  }
+  async function save(next){await Storage.setItem(localKey,JSON.stringify(next));setData(next)}
+  async function start(){if(!cloud||(await result(cloud.auth.getSession())).session) await refresh();setReady(true)}
+  useEffect(()=>{run(start);if(!cloud)return;
+    const toggle=state=>state==='active'?cloud.auth.startAutoRefresh():cloud.auth.stopAutoRefresh();
+    toggle(AppState.currentState);const sub=AppState.addEventListener('change',toggle);
+    return ()=>{sub.remove();cloud.auth.stopAutoRefresh()}
+  },[]);
+  const account=data?.accounts.find(a=>a.name===name);
+  const rows=data?.history.filter(r=>r.to===name||r.from===name)||[];
+  function go(next){setEditing(false);setError('');setTab(next)}
+  function editBalance(){
+    setDesired((account.balance/100).toFixed(2).replace('.',','));
+    setEditing(true);setError('');
+  }
+  async function applyBalance(){
+    const total=/^0+(?:[.,]0{1,2})?$/.test(desired.trim())?0:cents(desired);
+    const expected=account.balance;
+    const key=[name,expected,total].join('|');
+    if(balanceRequest.current?.key!==key) balanceRequest.current={key,id:randomUUID()};
+    const token=balanceRequest.current.id;
+    if(cloud){
+      await result(cloud.rpc('koruna_set_balance',{desired:total,expected,token}));
+      await refresh();
+    }else{
+      await save(setDemoBalance(data,name,total,token));
+    }
+    balanceRequest.current=null;
+    go('Přehled');
+  }
+  async function auth(){
+    const nick=login.trim().toLowerCase();
+    if(!/^[a-z][a-z0-9_]{2,19}$/.test(nick)||nick==='koruna')throw Error('Přezdívka má 3–20 znaků. Začni písmenem a použij malá písmena bez háčků, číslice nebo podtržítko.');
+    if(password.length<8)throw Error('Použij alespoň 8 znaků v hesle.');
+    const credentials={email:nick+'@koruna.example',password};
+    const session=register?await result(cloud.auth.signUp({...credentials,options:{data:{nickname:nick}}})):await result(cloud.auth.signInWithPassword(credentials));
+    if(!session.session)throw Error('Zkontroluj nastavení potvrzování e-mailů v návodu.');
+    setPassword('');await refresh()
+  }
+  function review(){try{
+    const to=target.trim().toLowerCase().replace(/^@/,'');const units=cents(amount);
+    if(!to||to===name)throw Error('Zadej přezdívku jiného účtu.');
+    if(units>account.balance)throw Error('Na účtu chybí prostředky.');
+    const key=[name,to,units].join('|');
+    if(pending.current?.key!==key) pending.current={key,id:randomUUID()};
+    const id=pending.current.id;
+    Alert.alert('Potvrdit převod?',money(units)+' pro @'+to,[{text:'Zpět',style:'cancel'},{text:'Odeslat',onPress:()=>run(async()=>{
+      if(cloud){await result(cloud.rpc('koruna_send',{target:to,units,token:id}));await refresh()}
+      else await save(transfer(data,name,to,units,id));
+      pending.current=null;setAmount('');setTarget('');go('Historie');
+    })}])
+  }catch(e){setError(e.message)}}
+  const action=(title,fn,light=false)=><Button title={title} onPress={fn} light={light} disabled={busy}/>;
+  return <SafeAreaView style={s.page}><StatusBar barStyle="dark-content"/><View style={s.header}><View style={s.identity}><Text style={s.mark}>K</Text><View><Text style={s.logo}>Koruna</Text><Label>{account?'@'+name:'Osobní účet'}</Label></View></View><Text style={s.tag}>{cloud?'ONLINE SIMULÁTOR':'LOKÁLNÍ DEMO'}</Text></View>
+    <ScrollView key={tab} keyboardShouldPersistTaps="handled" contentContainerStyle={s.body} refreshControl={account?<RefreshControl refreshing={busy} onRefresh={()=>run(refresh)}/>:undefined}>
+    {!!error&&<Text accessibilityRole="alert" style={s.error}>{error}</Text>}
+    {!ready?(busy?<ActivityIndicator/>:action('Zkusit znovu',()=>run(start))):!account?<><Text style={s.title}>{register?'Vytvořit účet':'Vítej v Koruně'}</Text><Label>Pro simulátor si zvol fiktivní přezdívku.</Label><Field label="Přezdívka" value={login} onChangeText={setLogin}/><Field label="Heslo" secureTextEntry value={password} onChangeText={setPassword}/>{action(register?'Založit účet':'Přihlásit se',()=>run(auth))}{action(register?'Už mám účet':'Vytvořit nový účet',()=>setRegister(!register),true)}</>:<>
+    <Text style={s.title}>{tab==='Přehled'?'Moje finance':tab}</Text>
+    {tab==='Přehled'&&<><View style={s.hero}><View style={s.section}><Text style={s.mint}>Běžný účet</Text><Text style={s.pill}>CZK</Text></View><Text adjustsFontSizeToFit numberOfLines={1} style={s.balance}>{money(account.balance)}</Text><Label>Disponibilní virtuální zůstatek</Label><View style={s.tools}>{action('↗  Platba',()=>go('Platby'))}{action('Upravit zůstatek',editBalance,true)}</View></View>
+    {editing&&<View style={s.panel}><Text style={s.h2}>Upravit zůstatek</Text><Field label="Nový celkový zůstatek v Kč" keyboardType="decimal-pad" selectTextOnFocus value={desired} onChangeText={setDesired}/><View style={s.tools}>{action('Uložit částku',()=>run(applyBalance))}{action('Zrušit',()=>setEditing(false),true)}</View></View>}
+    <Pressable accessibilityRole="button" onPress={()=>go('Karta')} style={s.cardLink}><View><Text style={s.h2}>Moje karta</Text><Label>{account.frozen?'Pozastavená':'Aktivní'}  ·  •••• {account.card.slice(-4)}</Label></View><Text style={s.cardIcon}>K  /</Text></Pressable><View style={s.section}><Text style={s.h2}>Poslední pohyby</Text><Pressable onPress={()=>go('Historie')}><Text style={s.link}>Celá historie →</Text></Pressable></View><Rows rows={rows.slice(0,3)} name={name}/></>}
+    {tab==='Platby'&&<><Label>K dispozici máš {money(account.balance)}.</Label><View style={s.panel}><Field label="Přezdívka příjemce" placeholder="např. nina" value={target} onChangeText={setTarget}/>{!cloud&&action('Vybrat @'+(name==='alex'?'nina':'alex'),()=>setTarget(name==='alex'?'nina':'alex'),true)}<Field label="Částka v Kč" keyboardType="decimal-pad" placeholder="0,00" value={amount} onChangeText={setAmount}/>{action('Zkontrolovat převod →',review)}</View></>}
+    {tab==='Historie'&&<><Field label="Hledat v pohybech" placeholder="Přezdívka nebo částka" value={query} onChangeText={setQuery}/><Rows name={name} rows={rows.filter(r=>[r.from,r.to,money(r.amount).replace(/\s/g,''),r.from==='#sim'||r.to==='#sim'?'úprava zůstatku':r.from==='koruna'?'startovní vklad':''].join(' ').includes(query.trim().toLowerCase().replace(/\s/g,'')))}/></>}
+    {tab==='Karta'&&<><View style={[s.hero,{backgroundColor:'#ffe699'}]}><Art/><Text style={s.mint}>KORUNA    /    VIRTUAL</Text><Text style={[s.balance,{fontSize:26}]}>••••    {account.card.slice(-4)}</Text><Text style={s.mint}>@{name}   ·   {account.frozen?'Pozastavená':'Aktivní'}</Text></View><View style={s.panel}><Text style={s.h2}>Moje virtuální karta</Text><Label>Identifikátor karty</Label><Text selectable>{account.card}</Text>{action(account.frozen?'Aktivovat kartu':'Pozastavit kartu',()=>run(async()=>{
+      if(cloud){await result(cloud.rpc('koruna_card',{paused:!account.frozen}));await refresh()}
+      else await save({...data,accounts:data.accounts.map(a=>a.name===name?{...a,frozen:!a.frozen}:a)})
+    }),true)}</View></>}
+    {tab==='Profil'&&<View style={s.panel}><Label>Majitel účtu</Label><Text style={s.h2}>@{name}</Text><Label>Tuto přezdívku může příjemce zadat při převodu.</Label>{action(cloud?'Odhlásit se':'Přepnout na @'+(name==='alex'?'nina':'alex'),()=>run(async()=>{
+      if(cloud){await result(cloud.auth.signOut());setData(null)}else setName(name==='alex'?'nina':'alex');
+      pending.current=null;setTarget('');setAmount('');setQuery('');go('Přehled')
+    }),true)}</View>}
+    </>}</ScrollView>
+    {ready&&account&&<View style={s.nav}>{tabs.map(([title,icon])=><Pressable key={title} disabled={busy} accessibilityRole="tab" accessibilityState={{selected:tab===title}} onPress={()=>go(title)} style={s.navItem}><Text style={[s.icon,tab===title&&s.active]}>{icon}</Text><Text style={[s.caption,tab===title&&{color:'#104e38'}]}>{title}</Text></Pressable>)}</View>}
+  </SafeAreaView>
+}
+export default function App(){return <SafeAreaProvider><Bank/></SafeAreaProvider>}
+const s=StyleSheet.create({
+  identity:{flexDirection:'row',alignItems:'center',gap:10},mark:{fontWeight:'900',fontSize:23,backgroundColor:'#ffdf00',color:'#232421',paddingHorizontal:13,paddingVertical:6,borderRadius:14},pill:{color:'#393a35',backgroundColor:'#f2f1e9',paddingHorizontal:10,paddingVertical:4,borderRadius:12},tools:{flexDirection:'row',flexWrap:'wrap',gap:8},cardLink:{backgroundColor:'#fff0c1',padding:18,borderRadius:17,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},cardIcon:{backgroundColor:'#282927',paddingHorizontal:17,paddingVertical:10,color:'#ffe800',fontWeight:'900',borderRadius:7},
+  page:{flex:1,backgroundColor:'#f7f6f1'},header:{paddingHorizontal:22,paddingVertical:14,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},logo:{fontSize:27,fontWeight:'900',letterSpacing:-1.6,color:'#242522'},tag:{fontSize:10,letterSpacing:1,fontWeight:'700',backgroundColor:'#eeede6',color:'#515149',padding:8,borderRadius:10},
+  body:{padding:20,paddingBottom:36,gap:16},title:{fontSize:34,fontWeight:'800',letterSpacing:-1.4,color:'#252622'},hero:{overflow:'hidden',padding:20,gap:10,borderRadius:18,backgroundColor:'#ffffff'},ring:{position:'absolute',height:280,width:230,borderWidth:2,borderColor:'#dbab4855',borderRadius:115,transform:[{rotate:'30deg'}]},mint:{fontSize:13,fontWeight:'600',color:'#373832'},balance:{fontSize:39,color:'#222320',fontWeight:'700',letterSpacing:-1.4},
+  button:{backgroundColor:'#ffe500',minHeight:49,borderRadius:15,padding:12,alignItems:'center',justifyContent:'center'},light:{backgroundColor:'#f2f1eb'},buttonText:{color:'#25241f',fontSize:16,fontWeight:'700'},section:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginTop:8},h2:{fontSize:21,fontWeight:'700',color:'#252622'},link:{color:'#176e85',fontWeight:'700',paddingVertical:8},panel:{padding:16,borderRadius:20,gap:14,backgroundColor:'white'},row:{flexDirection:'row',gap:10,alignItems:'center',paddingVertical:7},bold:{fontWeight:'700',color:'#252622'},arrow:{fontSize:20,color:'#244b36',backgroundColor:'#f0eee9',padding:9,borderRadius:14},label:{fontSize:14,color:'#696a61'},input:{backgroundColor:'white',borderWidth:1,borderColor:'#cadaCF',padding:13,borderRadius:12,fontSize:17,color:'#173624'},error:{backgroundColor:'#ffdfd6',padding:12,borderRadius:12,color:'#832917'},
+  nav:{flexDirection:'row',borderTopWidth:1,borderColor:'#dbe3da',paddingVertical:7,backgroundColor:'white'},navItem:{flex:1,alignItems:'center',gap:3},icon:{fontSize:21,color:'#52675a',paddingHorizontal:12,borderRadius:12},active:{backgroundColor:'#fff29a',color:'#272722'},caption:{fontSize:11,fontWeight:'600',color:'#5a685f'}
+});

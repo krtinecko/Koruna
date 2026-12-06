@@ -1,0 +1,11 @@
+{
+  "expo": {
+    "name": "Koruna",
+    "slug": "koruna-simulator",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": {
+      "package": "cz.koruna.simulator"
+    }
+  }
+}
