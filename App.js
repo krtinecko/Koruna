@@ -26,7 +26,7 @@ function Rows({rows,name}) {
   return <View style={s.panel}>{rows.map(row=>{
     const incoming=row.to===name;
     const other=incoming?row.from:row.to;
-    return <View key={row.id} style={s.row}><Text style={s.arrow}>{incoming?'↙':'↗'}</Text><View style={{flex:1}}><Text style={s.bold}>{other==='#loan'?(incoming?'Čerpání půjčky':'Splátka půjčky'):other.startsWith('#save:')?'Spoření · '+other.split(':').slice(2).join(':'):other==='#sim'?'Úprava zůstatku':other==='koruna'?'Startovní vklad':'@'+other}</Text><Label>{new Date(row.time).toLocaleDateString('cs-CZ')}</Label></View><Text style={[s.bold,{color:incoming?s.positive.color:s.bold.color}]}>{incoming?'+':'−'}{money(row.amount)}</Text></View>
+    return <View key={row.id} style={s.row}><Text style={s.arrow}>{incoming?'↙':'↗'}</Text><View style={{flex:1}}><Text style={s.bold}>{other==='#loan'?(incoming?'Čerpání půjčky':'Splátka půjčky'):other.startsWith('#save:')?'Spoření · '+other.split(':').slice(2).join(':'):other==='#sim'?'Úprava zůstatku':other==='koruna'?'Startovní vklad':'@'+other}</Text><Label>{new Date(row.time).toLocaleDateString('cs-CZ')}</Label></View><Text style={[s.bold,{color:incoming?s.positive.color:s.negative.color}]}>{incoming?'+':'−'}{money(row.amount)}</Text></View>
   })}</View>
 }
 function Settings({dark,setMode,action,run,name,go,balanceControls}){
@@ -215,7 +215,7 @@ function Bank({dark,setMode}){
     <Pressable accessibilityRole="button" onPress={()=>go('Karty')} style={s.cardLink}><View><Text style={s.h2}>Moje karty</Text><Label>Počet karet: {1+Object.keys(account.cards||{}).length}</Label></View><Text style={s.cardIcon}>K  /</Text></Pressable><View style={s.section}><Text style={s.h2}>Poslední pohyby</Text><Pressable onPress={()=>go('Historie')}><Text style={s.link}>Celá historie →</Text></Pressable></View><Rows rows={rows.slice(0,3)} name={name}/></>}
     {tab==='Platby'&&<><Label>K dispozici máš {money(account.balance)}.</Label><View style={s.panel}><Field label="Přezdívka příjemce" placeholder="např. nina" value={target} onChangeText={setTarget}/>{!cloud&&action('Vybrat @'+(name==='alex'?'nina':'alex'),()=>setTarget(name==='alex'?'nina':'alex'),true)}<AmountPad label="Částka v Kč" value={amount} onChangeText={setAmount}/>{action('Zkontrolovat převod →',review)}</View></>}
     {tab==='Historie'&&<><Field label="Hledat v pohybech" placeholder="Přezdívka nebo částka" value={query} onChangeText={setQuery}/><Rows name={name} rows={rows.filter(r=>[r.from,r.to,money(r.amount).replace(/\s/g,''),r.from==='#sim'||r.to==='#sim'?'úprava zůstatku':r.from==='koruna'?'startovní vklad':''].join(' ').includes(query.trim().toLowerCase().replace(/\s/g,'')))}/></>}
-    {tab==='Karty'&&<Cards key={name} account={account} busy={busy}
+    {tab==='Karty'&&<Cards key={name} account={account} issued={rows.find(r=>r.from==='koruna'&&r.to===name)?.time} busy={busy}
       action={(title,fn,light)=>action(title,()=>run(fn),light)}
       onAdd={async(draft,token)=>{
         if(cloud){
@@ -257,7 +257,7 @@ export default function App(){
   return <SafeAreaProvider><Theme.Provider value={dark}><Bank dark={dark} setMode={setMode}/></Theme.Provider></SafeAreaProvider>;
 }
 const lightStyles=StyleSheet.create({
-  hint:{color:'#66776e'},positive:{color:'#136541'},secondaryText:{color:'#25241f'},activeCaption:{color:'#765900'},
+  hint:{color:'#66776e'},positive:{color:'#136541'},negative:{color:'#ab3035'},secondaryText:{color:'#25241f'},activeCaption:{color:'#765900'},
   identity:{flexDirection:'row',alignItems:'center',gap:10},mark:{fontWeight:'900',fontSize:23,backgroundColor:'#ffdf00',color:'#232421',paddingHorizontal:13,paddingVertical:6,borderRadius:14},pill:{color:'#393a35',backgroundColor:'#f2f1e9',paddingHorizontal:10,paddingVertical:4,borderRadius:12},tools:{flexDirection:'row',flexWrap:'wrap',gap:8},cardLink:{backgroundColor:'#fff0c1',padding:18,borderRadius:17,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},cardIcon:{backgroundColor:'#282927',paddingHorizontal:17,paddingVertical:10,color:'#ffe800',fontWeight:'900',borderRadius:7},
   page:{flex:1,backgroundColor:'#f7f6f1'},header:{paddingHorizontal:22,paddingVertical:14,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},logo:{fontSize:27,fontWeight:'900',letterSpacing:-1.6,color:'#242522'},tag:{fontSize:10,letterSpacing:1,fontWeight:'700',backgroundColor:'#eeede6',color:'#515149',padding:8,borderRadius:10},
   body:{padding:20,paddingBottom:36,gap:16},title:{fontSize:34,fontWeight:'800',letterSpacing:-1.4,color:'#252622'},hero:{overflow:'hidden',padding:20,gap:10,borderRadius:18,backgroundColor:'#ffffff'},ring:{position:'absolute',height:280,width:230,borderWidth:2,borderColor:'#dbab4855',borderRadius:115,transform:[{rotate:'30deg'}]},mint:{fontSize:13,fontWeight:'600',color:'#373832'},balance:{fontSize:39,color:'#222320',fontWeight:'700',letterSpacing:-1.4},
@@ -271,7 +271,7 @@ const overrides={
   nav:{backgroundColor:nightSurface,borderColor:'#414348'},logo:{color:nightInk},title:{color:nightInk},h2:{color:nightInk},
   bold:{color:nightInk},mint:{color:nightMuted},balance:{color:nightInk},label:{color:nightMuted},
   hint:{color:nightMuted},input:{color:nightInk,backgroundColor:'#282b30',borderColor:'#585c62'},
-  positive:{color:'#93e6aa'},light:{backgroundColor:'#3c3e43'},secondaryText:{color:nightInk},
+  positive:{color:'#93e6aa'},negative:{color:'#ffa1a5'},light:{backgroundColor:'#3c3e43'},secondaryText:{color:nightInk},
   cardLink:{backgroundColor:'#413b25'},tag:{backgroundColor:'#333538',color:nightMuted},
   pill:{backgroundColor:'#36383c',color:nightInk},link:{color:'#ffe66c'},arrow:{color:'#ffe66c',backgroundColor:'#403a25'},
   icon:{color:nightMuted},active:{color:'#29271e',backgroundColor:'#ffe66c'},caption:{color:nightMuted},activeCaption:{color:'#ffe66c'}

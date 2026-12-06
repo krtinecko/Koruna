@@ -3,20 +3,20 @@ import {View,Text,Pressable,TextInput,StyleSheet} from 'react-native';
 import {randomUUID} from 'expo-crypto';
 
 import {useDark} from './theme';
-import {cardNumber} from './cardNumber.mjs';
+import {cardNumber,maskedCardNumber,demoDetails} from './cardNumber.mjs';
 
 const finishes={
   ocean:{label:'Oceán',base:'#13396b',foil:'#77aee6'},
   plum:{label:'Švestka',base:'#54234e',foil:'#d393bd'},
   graphite:{label:'Grafit',base:'#252931',foil:'#aab5c4'}
 };
-function Face({card,owner}){
+function Face({card,owner,revealed}){
   const finish=finishes[card.shade];
   return <View style={[s.face,{backgroundColor:finish.base}]}>
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>{Array.from({length:9},(_,i)=><View key={i} style={[s.arc,{right:-112+i*7,top:-90+i*4,borderColor:finish.foil}]}/>)}</View>
     <View style={s.line}><Text style={s.brand}>KORUNA</Text><Text style={s.micro}>LARP EDITION</Text></View>
     <View style={s.chip}><View style={s.contact}/><View style={s.contact}/></View>
-    <Text adjustsFontSizeToFit numberOfLines={1} style={s.number}>{cardNumber(card)}</Text>
+    <Text adjustsFontSizeToFit numberOfLines={1} style={s.number}>{revealed?cardNumber(card):maskedCardNumber(card)}</Text>
     <View style={s.line}><Text numberOfLines={1} style={s.holder}>@{owner.toUpperCase()}</Text>{card.scheme==='Visa'?<Text style={s.visa}>VISA</Text>:card.scheme==='American Express'?<Text style={[s.micro,{fontWeight:'900',textAlign:'right',fontSize:14}]}>AMERICAN{'\n'}EXPRESS</Text>:<View style={{alignItems:'center'}}><View style={{flexDirection:'row'}}><View style={[s.disc,{backgroundColor:'#eb4147'}]}/><View style={[s.disc,{backgroundColor:'#ffb53d',marginLeft:-10,opacity:0.94}]}/></View><Text style={s.micro}>mastercard</Text></View>}</View>
   </View>
 }
@@ -25,16 +25,18 @@ function Choice({label,active,press,disabled}){
   const ink={color:active||!dark?'#252622':'#f5f4ed'};
   return <Pressable disabled={disabled} accessibilityRole="radio" accessibilityState={{checked:active}} onPress={press} style={[s.choice,dark&&{backgroundColor:'#26282b'},active&&s.chosen]}><Text style={ink}>{label}</Text></Pressable>
 }
-export function Cards({account,action,onAdd,onPause,busy}){
-  const original={id:account.card,title:'Moje karta',scheme:'Visa',shade:'graphite',frozen:account.frozen};
+export function Cards({account,issued,action,onAdd,onPause,busy}){
+  const original={id:account.card,created:issued,title:'Moje karta',scheme:'Visa',shade:'graphite',frozen:account.frozen};
   const cards=[original,...Object.values(account.cards||{}).sort((a,b)=>a.created.localeCompare(b.created))];
   const [selected,select]=useState(account.card),[adding,showForm]=useState(false);
   const [scheme,setScheme]=useState('Visa'),[shade,setShade]=useState('ocean'),[title,setTitle]=useState('');
   const dark=useDark();
   const surface=dark?{backgroundColor:'#232529'}:null;
   const ink={color:dark?'#f5f4ed':'#252622'};
+  const [revealed,setRevealed]=useState(false);
   const pending=useRef(null);
   const current=cards.find(c=>c.id===selected)||original;
+  const details=demoDetails(current);
   const draft={scheme,shade,title:title.trim(),id:'SIM-'+(pending.current||'0000')};
   async function submit(){
     if(!draft.title)throw Error('Zadej název karty.');
@@ -43,15 +45,17 @@ export function Cards({account,action,onAdd,onPause,busy}){
     select('SIM-'+token);showForm(false);pending.current=null;setTitle('');
   }
   return <View style={s.stack}>
-    {!adding&&cards.length>1&&<View style={s.options}>{cards.map(c=><Choice key={c.id} label={c.title+' · '+cardNumber(c).slice(-4)} disabled={busy} active={c.id===current.id} press={()=>select(c.id)}/>)}</View>}
-    <Face card={adding?draft:current} owner={account.name}/>
+    {!adding&&cards.length>1&&<View style={s.options}>{cards.map(c=><Choice key={c.id} label={c.title+' · '+maskedCardNumber(c).split(' ').pop().replace(/•/g,'')} disabled={busy} active={c.id===current.id} press={()=>{setRevealed(false);select(c.id)}}/>)}</View>}
+    <Face card={adding?draft:current} owner={account.name} revealed={revealed&&!adding}/>
     {adding?<View style={[s.panel,surface]}>
       <Text style={[s.heading,ink]}>Nová virtuální karta</Text>
       <Text style={ink}>Název karty</Text><TextInput placeholderTextColor={dark?'#b5b7ba':'#696a61'} style={[s.input,surface,ink]} editable={!busy} accessibilityLabel="Název karty" maxLength={32} placeholder="Např. Na výlety" value={title} onChangeText={setTitle}/>
       <Text style={ink}>Typ karty</Text><View style={s.options}>{['Visa','Mastercard','American Express'].map(value=><Choice key={value} label={value} active={scheme===value} disabled={busy} press={()=>setScheme(value)}/>)}</View>
       <Text style={ink}>Barva karty</Text><View style={s.options}>{Object.entries(finishes).map(([id,f])=><Choice key={id} label={f.label} active={shade===id} disabled={busy} press={()=>setShade(id)}/>)}</View>
       {action('Vytvořit kartu',submit)}{action('Zpět',()=>showForm(false),true)}
-    </View>:<><View style={[s.panel,surface]}><View style={s.line}><Text style={[s.heading,ink,{flex:1}]}>{current.title}</Text><Text style={ink}>{current.frozen?'Pozastavená':'Aktivní'}</Text></View><Text selectable style={ink}>{cardNumber(current)}</Text>{action(current.frozen?'Aktivovat kartu':'Pozastavit kartu',()=>onPause(current),true)}</View>{action('+  Přidat kartu',()=>{pending.current=randomUUID();showForm(true)})}</>}
+    </View>:<><View style={[s.panel,surface]}><View style={s.line}><Text style={[s.heading,ink,{flex:1}]}>{current.title}</Text><Text style={ink}>{current.frozen?'Pozastavená':'Aktivní'}</Text></View><View style={s.line}><Text style={ink}>Platnost do</Text><Text style={ink}>{details.expiry}</Text></View>
+      <View style={s.line}><Text style={ink}>CVV</Text><Text style={ink}>{revealed?details.code:'•'.repeat(details.code.length)}</Text></View>
+      {action(revealed?'Skrýt údaje karty':'Ukázat číslo karty a CVV',()=>setRevealed(!revealed),true)}{action(current.frozen?'Aktivovat kartu':'Pozastavit kartu',()=>onPause(current),true)}</View>{action('+  Přidat kartu',()=>{setRevealed(false);pending.current=randomUUID();showForm(true)})}</>}
   </View>
 }
 const s=StyleSheet.create({
