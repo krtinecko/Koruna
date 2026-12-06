@@ -159,6 +159,13 @@ function Savings({account,action,run,apply}){
   function open(mode,pocket){
     setForm({mode,pocket});setInput('');pending.current=null;
   }
+  function closePocket(pocket){
+    Alert.alert('Zrušit spořicí účet?', 'Účet „'+pocket.title+'“ bude smazán. Veškerý zůstatek se vrátí na běžný účet.',
+      [{text:'Zpět',style:'cancel'},{text:'Smazat účet',style:'destructive',onPress:()=>run(async()=>{
+        await apply({mode:'delete',pocket:pocket.id,token:randomUUID()});
+        if(form?.pocket?.id===pocket.id){setForm(null);setInput('');pending.current=null}
+      })}]);
+  }
   async function submit(){
     const create=form.mode==='create';
     const title=create?input.trim():form.pocket.title;
@@ -172,7 +179,7 @@ function Savings({account,action,run,apply}){
   return <><View style={s.section}><Text style={s.h2}>Spořicí účty</Text>{action('+ Přidat',()=>open('create'),true)}</View>
     {pockets.map(p=><View key={p.id} style={s.panel}><Label>Spořicí účet</Label><Text style={s.h2}>{p.title}</Text>
       <Text style={s.bold}>{format(p.balance)}</Text><View style={s.tools}>
-      {action('Vložit',()=>open('deposit',p))}{action('Vybrat',()=>open('withdraw',p),true)}</View></View>)}
+      {action('Vložit',()=>open('deposit',p))}{action('Vybrat',()=>open('withdraw',p),true)}{action('Smazat účet',()=>closePocket(p),true)}</View></View>)}
     {form&&<View style={s.panel}><Text style={s.h2}>{form.mode==='create'?'Nový spořicí účet':form.pocket.title}</Text>
       {form.mode==='create'?<Field label="Název spoření" maxLength={32} placeholder="Např. Na nový počítač" value={input} onChangeText={setInput}/>:<>
       <Label>{form.mode==='deposit'?'Z běžného účtu na spoření':'Ze spoření na běžný účet'}</Label>
@@ -388,13 +395,25 @@ function Bank({dark,setMode}){
     <Savings key={name} account={account} action={action} run={run} apply={async({mode,pocket,title,units,token})=>{
       const create=mode==='create',deposit=mode==='deposit';
       if(cloud){
-        await result(create?cloud.rpc('koruna_open_savings',{pocket,title}):cloud.rpc('koruna_move_savings',{pocket,units,deposit,token}));
+        if(mode==='delete')await result(cloud.rpc('koruna_close_savings',{pocket,token}));
+        else await result(create?cloud.rpc('koruna_open_savings',{pocket,title}):cloud.rpc('koruna_move_savings',{pocket,units,deposit,token}));
         await refresh();return;
       }
       const pockets={...account.savings};
       let balance=account.balance,history=data.history;
       if(create){
         if(!pockets[pocket])pockets[pocket]={id:pocket,title,balance:0};
+      }else if(mode==='delete'){
+        const saved=pockets[pocket];
+        if(!saved)return;
+        if(!Number.isSafeInteger(balance+saved.balance)||saved.balance<0)throw Error('Neplatný zůstatek.');
+        if(history.some(row=>row.id===token))throw Error('Neplatné potvrzení.');
+        balance+=saved.balance;
+        delete pockets[pocket];
+        if(saved.balance>0){
+          const label='#save:'+pocket+':'+saved.title;
+          history=[{id:token,from:label,to:name,amount:saved.balance,time:new Date().toISOString()},...history];
+        }
       }else{
         if(history.some(row=>row.id===token))return;
         const saved=pockets[pocket],delta=deposit?units:-units;
