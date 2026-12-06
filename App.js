@@ -25,7 +25,7 @@ function Rows({rows,name}) {
   return <View style={s.panel}>{rows.map(row=>{
     const incoming=row.to===name;
     const other=incoming?row.from:row.to;
-    return <View key={row.id} style={s.row}><Text style={s.arrow}>{incoming?'↙':'↗'}</Text><View style={{flex:1}}><Text style={s.bold}>{other==='#sim'?'Úprava zůstatku':other==='koruna'?'Startovní vklad':'@'+other}</Text><Label>{new Date(row.time).toLocaleDateString('cs-CZ')}</Label></View><Text style={[s.bold,{color:incoming?s.positive.color:s.bold.color}]}>{incoming?'+':'−'}{money(row.amount)}</Text></View>
+    return <View key={row.id} style={s.row}><Text style={s.arrow}>{incoming?'↙':'↗'}</Text><View style={{flex:1}}><Text style={s.bold}>{other.startsWith('#save:')?'Spoření · '+other.split(':').slice(2).join(':'):other==='#sim'?'Úprava zůstatku':other==='koruna'?'Startovní vklad':'@'+other}</Text><Label>{new Date(row.time).toLocaleDateString('cs-CZ')}</Label></View><Text style={[s.bold,{color:incoming?s.positive.color:s.bold.color}]}>{incoming?'+':'−'}{money(row.amount)}</Text></View>
   })}</View>
 }
 function Settings({dark,setMode,action,run,name,go}){
@@ -52,6 +52,34 @@ function Settings({dark,setMode,action,run,name,go}){
       {action('Uložit nové heslo',()=>run(changePassword))}
     </View>:<Label>Heslo můžeš změnit u online účtu.</Label>}
     {action('Zpět na profil',()=>go('Profil'),true)}</>;
+}
+function Savings({account,action,run,apply}){
+  const s=useStyles();
+  const [form,setForm]=useState(null),[input,setInput]=useState('');
+  const pending=useRef(null);
+  const pockets=Object.values(account.savings||{}).sort((a,b)=>a.title.localeCompare(b.title,'cs')||a.id.localeCompare(b.id));
+  function open(mode,pocket){
+    setForm({mode,pocket});setInput('');pending.current=null;
+  }
+  async function submit(){
+    const create=form.mode==='create';
+    const title=create?input.trim():form.pocket.title;
+    if(create&&(!title||title.length>32))throw Error('Zadej název spoření (1–32 znaků).');
+    const units=create?0:cents(input);
+    const key=JSON.stringify([form.mode,form.pocket?.id,title,units]);
+    if(pending.current?.key!==key)pending.current={key,id:randomUUID()};
+    await apply({mode:form.mode,pocket:form.pocket?.id||pending.current.id,title,units,token:pending.current.id});
+    setForm(null);setInput('');pending.current=null;
+  }
+  return <><View style={s.section}><Text style={s.h2}>Spořicí účty</Text>{action('+ Přidat',()=>open('create'),true)}</View>
+    {pockets.map(p=><View key={p.id} style={s.panel}><Label>Spořicí účet</Label><Text style={s.h2}>{p.title}</Text>
+      <Text style={s.bold}>{money(p.balance)}</Text><View style={s.tools}>
+      {action('Vložit',()=>open('deposit',p))}{action('Vybrat',()=>open('withdraw',p),true)}</View></View>)}
+    {form&&<View style={s.panel}><Text style={s.h2}>{form.mode==='create'?'Nový spořicí účet':form.pocket.title}</Text>
+      {form.mode==='create'?<Field label="Název spoření" maxLength={32} placeholder="Např. Na nový počítač" value={input} onChangeText={setInput}/>:<>
+      <Label>{form.mode==='deposit'?'Z běžného účtu na spoření':'Ze spoření na běžný účet'}</Label>
+      <Field label="Částka v Kč" keyboardType="decimal-pad" placeholder="0,00" value={input} onChangeText={setInput}/></>}
+      <View style={s.tools}>{action(form.mode==='create'?'Založit účet':'Potvrdit převod',()=>run(submit))}{action('Zrušit',()=>setForm(null),true)}</View></View>}</>;
 }
 function Bank({dark,setMode}){
   const s=useStyles();
@@ -130,6 +158,26 @@ function Bank({dark,setMode}){
     <Text style={s.title}>{tab==='Přehled'?'Moje finance':tab}</Text>
     {tab==='Přehled'&&<><View style={s.hero}><View style={s.section}><Text style={s.mint}>Běžný účet</Text><Text style={s.pill}>CZK</Text></View><Text adjustsFontSizeToFit numberOfLines={1} style={s.balance}>{money(account.balance)}</Text><Label>Disponibilní virtuální zůstatek</Label><View style={s.tools}>{action('↗  Platba',()=>go('Platby'))}{action('Upravit zůstatek',editBalance,true)}</View></View>
     {editing&&<View style={s.panel}><Text style={s.h2}>Upravit zůstatek</Text><Field label="Nový celkový zůstatek v Kč" keyboardType="decimal-pad" selectTextOnFocus value={desired} onChangeText={setDesired}/><View style={s.tools}>{action('Uložit částku',()=>run(applyBalance))}{action('Zrušit',()=>setEditing(false),true)}</View></View>}
+    <Savings key={name} account={account} action={action} run={run} apply={async({mode,pocket,title,units,token})=>{
+      const create=mode==='create',deposit=mode==='deposit';
+      if(cloud){
+        await result(create?cloud.rpc('koruna_open_savings',{pocket,title}):cloud.rpc('koruna_move_savings',{pocket,units,deposit,token}));
+        await refresh();return;
+      }
+      const pockets={...account.savings};
+      let balance=account.balance,history=data.history;
+      if(create){
+        if(!pockets[pocket])pockets[pocket]={id:pocket,title,balance:0};
+      }else{
+        if(history.some(row=>row.id===token))return;
+        const saved=pockets[pocket],delta=deposit?units:-units;
+        if(!saved||balance-delta<0||saved.balance+delta<0||!Number.isSafeInteger(saved.balance+delta)||!Number.isSafeInteger(balance-delta))throw Error('Zkontroluj dostupný zůstatek.');
+        balance-=delta;pockets[pocket]={...saved,balance:saved.balance+delta};
+        const label='#save:'+pocket+':'+saved.title;
+        history=[{id:token,from:deposit?name:label,to:deposit?label:name,amount:units,time:new Date().toISOString()},...history];
+      }
+      await save({...data,history,accounts:data.accounts.map(a=>a.name===name?{...a,balance,savings:pockets}:a)});
+    }}/>
     <Pressable accessibilityRole="button" onPress={()=>go('Karty')} style={s.cardLink}><View><Text style={s.h2}>Moje karty</Text><Label>Počet karet: {1+Object.keys(account.cards||{}).length}</Label></View><Text style={s.cardIcon}>K  /</Text></Pressable><View style={s.section}><Text style={s.h2}>Poslední pohyby</Text><Pressable onPress={()=>go('Historie')}><Text style={s.link}>Celá historie →</Text></Pressable></View><Rows rows={rows.slice(0,3)} name={name}/></>}
     {tab==='Platby'&&<><Label>K dispozici máš {money(account.balance)}.</Label><View style={s.panel}><Field label="Přezdívka příjemce" placeholder="např. nina" value={target} onChangeText={setTarget}/>{!cloud&&action('Vybrat @'+(name==='alex'?'nina':'alex'),()=>setTarget(name==='alex'?'nina':'alex'),true)}<Field label="Částka v Kč" keyboardType="decimal-pad" placeholder="0,00" value={amount} onChangeText={setAmount}/>{action('Zkontrolovat převod →',review)}</View></>}
     {tab==='Historie'&&<><Field label="Hledat v pohybech" placeholder="Přezdívka nebo částka" value={query} onChangeText={setQuery}/><Rows name={name} rows={rows.filter(r=>[r.from,r.to,money(r.amount).replace(/\s/g,''),r.from==='#sim'||r.to==='#sim'?'úprava zůstatku':r.from==='koruna'?'startovní vklad':''].join(' ').includes(query.trim().toLowerCase().replace(/\s/g,'')))}/></>}
@@ -175,12 +223,12 @@ export default function App(){
   return <SafeAreaProvider><Theme.Provider value={dark}><Bank dark={dark} setMode={setMode}/></Theme.Provider></SafeAreaProvider>;
 }
 const lightStyles=StyleSheet.create({
-  hint:{color:'#66776e'},positive:{color:'#136541'},secondaryText:{color:'#25241f'},activeCaption:{color:'#104e38'},
+  hint:{color:'#66776e'},positive:{color:'#136541'},secondaryText:{color:'#25241f'},activeCaption:{color:'#765900'},
   identity:{flexDirection:'row',alignItems:'center',gap:10},mark:{fontWeight:'900',fontSize:23,backgroundColor:'#ffdf00',color:'#232421',paddingHorizontal:13,paddingVertical:6,borderRadius:14},pill:{color:'#393a35',backgroundColor:'#f2f1e9',paddingHorizontal:10,paddingVertical:4,borderRadius:12},tools:{flexDirection:'row',flexWrap:'wrap',gap:8},cardLink:{backgroundColor:'#fff0c1',padding:18,borderRadius:17,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},cardIcon:{backgroundColor:'#282927',paddingHorizontal:17,paddingVertical:10,color:'#ffe800',fontWeight:'900',borderRadius:7},
   page:{flex:1,backgroundColor:'#f7f6f1'},header:{paddingHorizontal:22,paddingVertical:14,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},logo:{fontSize:27,fontWeight:'900',letterSpacing:-1.6,color:'#242522'},tag:{fontSize:10,letterSpacing:1,fontWeight:'700',backgroundColor:'#eeede6',color:'#515149',padding:8,borderRadius:10},
   body:{padding:20,paddingBottom:36,gap:16},title:{fontSize:34,fontWeight:'800',letterSpacing:-1.4,color:'#252622'},hero:{overflow:'hidden',padding:20,gap:10,borderRadius:18,backgroundColor:'#ffffff'},ring:{position:'absolute',height:280,width:230,borderWidth:2,borderColor:'#dbab4855',borderRadius:115,transform:[{rotate:'30deg'}]},mint:{fontSize:13,fontWeight:'600',color:'#373832'},balance:{fontSize:39,color:'#222320',fontWeight:'700',letterSpacing:-1.4},
-  button:{backgroundColor:'#ffe500',minHeight:49,borderRadius:15,padding:12,alignItems:'center',justifyContent:'center'},light:{backgroundColor:'#f2f1eb'},buttonText:{color:'#25241f',fontSize:16,fontWeight:'700'},section:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginTop:8},h2:{fontSize:21,fontWeight:'700',color:'#252622'},link:{color:'#765900',fontWeight:'700',paddingVertical:8},panel:{padding:16,borderRadius:20,gap:14,backgroundColor:'white'},row:{flexDirection:'row',gap:10,alignItems:'center',paddingVertical:7},bold:{fontWeight:'700',color:'#252622'},arrow:{fontSize:20,color:'#684e00',backgroundColor:'#fff1aa',padding:9,borderRadius:14},label:{fontSize:14,color:'#696a61'},input:{backgroundColor:'white',borderWidth:1,borderColor:'#cadaCF',padding:13,borderRadius:12,fontSize:17,color:'#173624'},error:{backgroundColor:'#ffdfd6',padding:12,borderRadius:12,color:'#832917'},
-  nav:{flexDirection:'row',borderTopWidth:1,borderColor:'#dbe3da',paddingVertical:7,backgroundColor:'white'},navItem:{flex:1,alignItems:'center',gap:3},icon:{fontSize:21,color:'#52675a',paddingHorizontal:12,borderRadius:12},active:{backgroundColor:'#fff29a',color:'#272722'},caption:{fontSize:11,fontWeight:'600',color:'#5a685f'}
+  button:{backgroundColor:'#ffe500',minHeight:49,borderRadius:15,padding:12,alignItems:'center',justifyContent:'center'},light:{backgroundColor:'#f2f1eb'},buttonText:{color:'#25241f',fontSize:16,fontWeight:'700'},section:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginTop:8},h2:{fontSize:21,fontWeight:'700',color:'#252622'},link:{color:'#765900',fontWeight:'700',paddingVertical:8},panel:{padding:16,borderRadius:20,gap:14,backgroundColor:'white'},row:{flexDirection:'row',gap:10,alignItems:'center',paddingVertical:7},bold:{fontWeight:'700',color:'#252622'},arrow:{fontSize:20,color:'#443700',backgroundColor:'#ffe34a',padding:9,borderRadius:14},label:{fontSize:14,color:'#696a61'},input:{backgroundColor:'white',borderWidth:1,borderColor:'#cadaCF',padding:13,borderRadius:12,fontSize:17,color:'#173624'},error:{backgroundColor:'#ffdfd6',padding:12,borderRadius:12,color:'#832917'},
+  nav:{flexDirection:'row',borderTopWidth:1,borderColor:'#dbe3da',paddingVertical:7,backgroundColor:'white'},navItem:{flex:1,alignItems:'center',gap:3},icon:{fontSize:21,color:'#585850',paddingHorizontal:12,borderRadius:12},active:{backgroundColor:'#fff29a',color:'#272722'},caption:{fontSize:11,fontWeight:'600',color:'#585850'}
 });
 
 const nightSurface='#222428',nightInk='#f4f3ed',nightMuted='#b9bdc1';
