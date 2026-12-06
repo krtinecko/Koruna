@@ -1,3 +1,4 @@
+import {AmountPad} from './AmountPad';
 import {Theme,useDark} from './theme';
 import {Cards} from './Cards';
 import React,{useEffect,useRef,useState} from 'react';
@@ -25,10 +26,10 @@ function Rows({rows,name}) {
   return <View style={s.panel}>{rows.map(row=>{
     const incoming=row.to===name;
     const other=incoming?row.from:row.to;
-    return <View key={row.id} style={s.row}><Text style={s.arrow}>{incoming?'↙':'↗'}</Text><View style={{flex:1}}><Text style={s.bold}>{other.startsWith('#save:')?'Spoření · '+other.split(':').slice(2).join(':'):other==='#sim'?'Úprava zůstatku':other==='koruna'?'Startovní vklad':'@'+other}</Text><Label>{new Date(row.time).toLocaleDateString('cs-CZ')}</Label></View><Text style={[s.bold,{color:incoming?s.positive.color:s.bold.color}]}>{incoming?'+':'−'}{money(row.amount)}</Text></View>
+    return <View key={row.id} style={s.row}><Text style={s.arrow}>{incoming?'↙':'↗'}</Text><View style={{flex:1}}><Text style={s.bold}>{other==='#loan'?(incoming?'Čerpání půjčky':'Splátka půjčky'):other.startsWith('#save:')?'Spoření · '+other.split(':').slice(2).join(':'):other==='#sim'?'Úprava zůstatku':other==='koruna'?'Startovní vklad':'@'+other}</Text><Label>{new Date(row.time).toLocaleDateString('cs-CZ')}</Label></View><Text style={[s.bold,{color:incoming?s.positive.color:s.bold.color}]}>{incoming?'+':'−'}{money(row.amount)}</Text></View>
   })}</View>
 }
-function Settings({dark,setMode,action,run,name,go}){
+function Settings({dark,setMode,action,run,name,go,balanceControls}){
   const s=useStyles();
   const [old,setOld]=useState(''),[next,setNext]=useState(''),[again,setAgain]=useState('');
   async function changePassword(){
@@ -45,6 +46,7 @@ function Settings({dark,setMode,action,run,name,go}){
     {action(dark?'Světlý':'✓ Světlý',()=>run(()=>setMode(false)),dark)}
     {action(dark?'✓ Tmavý':'Tmavý',()=>run(()=>setMode(true)),!dark)}
     </View></View>
+    {balanceControls}
     {cloud?<View style={s.panel}><Text style={s.h2}>Změna hesla</Text>
       <Field label="Současné heslo" secureTextEntry value={old} onChangeText={setOld}/>
       <Field label="Nové heslo" secureTextEntry value={next} onChangeText={setNext}/>
@@ -52,6 +54,29 @@ function Settings({dark,setMode,action,run,name,go}){
       {action('Uložit nové heslo',()=>run(changePassword))}
     </View>:<Label>Heslo můžeš změnit u online účtu.</Label>}
     {action('Zpět na profil',()=>go('Profil'),true)}</>;
+}
+function Loan({account,action,run,apply}){
+  const s=useStyles(),debt=account.debt||0;
+  const [mode,setMode]=useState(null),[amount,setAmount]=useState('');
+  const pending=useRef(null);
+  function open(){setMode(debt?'repay':'borrow');setAmount('');pending.current=null}
+  function review(){
+    const units=cents(amount),borrow=mode==='borrow';
+    if(borrow&&debt)throw Error('Nejdřív splať aktuální půjčku.');
+    if(!borrow&&(units>debt||units>account.balance))throw Error('Splátka přesahuje dluh nebo dostupný zůstatek.');
+    const key=mode+'-'+units;
+    if(pending.current?.key!==key)pending.current={key,token:randomUUID()};
+    const token=pending.current.token;
+    Alert.alert(borrow?'Potvrdit virtuální půjčku?':'Potvrdit splátku?',
+      (borrow?'Na účet dostaneš ':'Z běžného účtu se odečte ')+money(units)+'. Zbývající dluh bude '+money(borrow?units:debt-units)+'.',
+      [{text:'Zpět',style:'cancel'},{text:'Potvrdit',onPress:()=>run(async()=>{
+        await apply(units,borrow,token);setMode(null);setAmount('');pending.current=null;
+      })}]);
+  }
+  return <View style={s.panel}><Text style={s.h2}>Virtuální půjčka</Text><Label>{debt?'Zbývá splatit':'Bez úroků a poplatků · splácení kdykoliv'}</Label>
+    {debt>0&&<Text style={s.h2}>{money(debt)}</Text>}
+    {mode?<><AmountPad label={mode==='borrow'?'Výše půjčky':'Výše splátky'} value={amount} onChangeText={setAmount}/>
+      <View style={s.tools}>{action('Zkontrolovat',()=>run(review))}{action('Zrušit',()=>setMode(null),true)}</View></>:action(debt?'Splatit část nebo vše':'Zadat výši půjčky',open,true)}</View>;
 }
 function Savings({account,action,run,apply}){
   const s=useStyles();
@@ -78,7 +103,7 @@ function Savings({account,action,run,apply}){
     {form&&<View style={s.panel}><Text style={s.h2}>{form.mode==='create'?'Nový spořicí účet':form.pocket.title}</Text>
       {form.mode==='create'?<Field label="Název spoření" maxLength={32} placeholder="Např. Na nový počítač" value={input} onChangeText={setInput}/>:<>
       <Label>{form.mode==='deposit'?'Z běžného účtu na spoření':'Ze spoření na běžný účet'}</Label>
-      <Field label="Částka v Kč" keyboardType="decimal-pad" placeholder="0,00" value={input} onChangeText={setInput}/></>}
+      <AmountPad label="Částka v Kč" value={input} onChangeText={setInput}/></>}
       <View style={s.tools}>{action(form.mode==='create'?'Založit účet':'Potvrdit převod',()=>run(submit))}{action('Zrušit',()=>setForm(null),true)}</View></View>}</>;
 }
 function Bank({dark,setMode}){
@@ -151,13 +176,14 @@ function Bank({dark,setMode}){
     })}])
   }catch(e){setError(e.message)}}
   const action=(title,fn,light=false)=><Button title={title} onPress={fn} light={light} disabled={busy}/>;
+  const balanceForm=editing&&<View style={s.panel}><Text style={s.h2}>Upravit zůstatek</Text><AmountPad label="Nový celkový zůstatek v Kč" value={desired} onChangeText={setDesired}/><View style={s.tools}>{action('Uložit částku',()=>run(applyBalance))}{action('Zrušit',()=>setEditing(false),true)}</View></View>;
   return <SafeAreaView style={s.page}><StatusBar barStyle={dark?"light-content":"dark-content"}/><View style={s.header}><View style={s.identity}><Text style={s.mark}>K</Text><View><Text style={s.logo}>Koruna</Text><Label>{account?'@'+name:'Osobní účet'}</Label></View></View><Text style={s.tag}>{cloud?'ONLINE SIMULÁTOR':'LOKÁLNÍ DEMO'}</Text></View>
     <ScrollView key={tab} keyboardShouldPersistTaps="handled" contentContainerStyle={s.body} refreshControl={account?<RefreshControl refreshing={busy} onRefresh={()=>run(refresh)}/>:undefined}>
     {!!error&&<Text accessibilityRole="alert" style={s.error}>{error}</Text>}
     {!ready?(busy?<ActivityIndicator/>:action('Zkusit znovu',()=>run(start))):!account?<><Text style={s.title}>{register?'Vytvořit účet':'Vítej v Koruně'}</Text><Label>Pro simulátor si zvol fiktivní přezdívku.</Label><Field label="Přezdívka" value={login} onChangeText={setLogin}/><Field label="Heslo" secureTextEntry value={password} onChangeText={setPassword}/>{action(register?'Založit účet':'Přihlásit se',()=>run(auth))}{action(register?'Už mám účet':'Vytvořit nový účet',()=>setRegister(!register),true)}</>:<>
     <Text style={s.title}>{tab==='Přehled'?'Moje finance':tab}</Text>
     {tab==='Přehled'&&<><View style={s.hero}><View style={s.section}><Text style={s.mint}>Běžný účet</Text><Text style={s.pill}>CZK</Text></View><Text adjustsFontSizeToFit numberOfLines={1} style={s.balance}>{money(account.balance)}</Text><Label>Disponibilní virtuální zůstatek</Label><View style={s.tools}>{action('↗  Platba',()=>go('Platby'))}{action('Upravit zůstatek',editBalance,true)}</View></View>
-    {editing&&<View style={s.panel}><Text style={s.h2}>Upravit zůstatek</Text><Field label="Nový celkový zůstatek v Kč" keyboardType="decimal-pad" selectTextOnFocus value={desired} onChangeText={setDesired}/><View style={s.tools}>{action('Uložit částku',()=>run(applyBalance))}{action('Zrušit',()=>setEditing(false),true)}</View></View>}
+    {balanceForm}
     <Savings key={name} account={account} action={action} run={run} apply={async({mode,pocket,title,units,token})=>{
       const create=mode==='create',deposit=mode==='deposit';
       if(cloud){
@@ -178,8 +204,16 @@ function Bank({dark,setMode}){
       }
       await save({...data,history,accounts:data.accounts.map(a=>a.name===name?{...a,balance,savings:pockets}:a)});
     }}/>
+    <Loan account={account} action={action} run={run} apply={async(units,borrow,token)=>{
+      if(cloud){await result(cloud.rpc('koruna_loan',{units,borrow,token}));await refresh();return}
+      if(data.history.some(r=>r.id===token))return;
+      const delta=borrow?units:-units,debt=(account.debt||0)+delta,balance=account.balance+delta;
+      if((borrow&&account.debt)||debt<0||balance<0||!Number.isSafeInteger(balance))throw Error('Zkontroluj částku a zůstatek.');
+      const row={id:token,from:borrow?'#loan':name,to:borrow?name:'#loan',amount:units,time:new Date().toISOString()};
+      await save({...data,accounts:data.accounts.map(a=>a.name===name?{...a,debt,balance}:a),history:[row,...data.history]});
+    }}/>
     <Pressable accessibilityRole="button" onPress={()=>go('Karty')} style={s.cardLink}><View><Text style={s.h2}>Moje karty</Text><Label>Počet karet: {1+Object.keys(account.cards||{}).length}</Label></View><Text style={s.cardIcon}>K  /</Text></Pressable><View style={s.section}><Text style={s.h2}>Poslední pohyby</Text><Pressable onPress={()=>go('Historie')}><Text style={s.link}>Celá historie →</Text></Pressable></View><Rows rows={rows.slice(0,3)} name={name}/></>}
-    {tab==='Platby'&&<><Label>K dispozici máš {money(account.balance)}.</Label><View style={s.panel}><Field label="Přezdívka příjemce" placeholder="např. nina" value={target} onChangeText={setTarget}/>{!cloud&&action('Vybrat @'+(name==='alex'?'nina':'alex'),()=>setTarget(name==='alex'?'nina':'alex'),true)}<Field label="Částka v Kč" keyboardType="decimal-pad" placeholder="0,00" value={amount} onChangeText={setAmount}/>{action('Zkontrolovat převod →',review)}</View></>}
+    {tab==='Platby'&&<><Label>K dispozici máš {money(account.balance)}.</Label><View style={s.panel}><Field label="Přezdívka příjemce" placeholder="např. nina" value={target} onChangeText={setTarget}/>{!cloud&&action('Vybrat @'+(name==='alex'?'nina':'alex'),()=>setTarget(name==='alex'?'nina':'alex'),true)}<AmountPad label="Částka v Kč" value={amount} onChangeText={setAmount}/>{action('Zkontrolovat převod →',review)}</View></>}
     {tab==='Historie'&&<><Field label="Hledat v pohybech" placeholder="Přezdívka nebo částka" value={query} onChangeText={setQuery}/><Rows name={name} rows={rows.filter(r=>[r.from,r.to,money(r.amount).replace(/\s/g,''),r.from==='#sim'||r.to==='#sim'?'úprava zůstatku':r.from==='koruna'?'startovní vklad':''].join(' ').includes(query.trim().toLowerCase().replace(/\s/g,'')))}/></>}
     {tab==='Karty'&&<Cards key={name} account={account} busy={busy}
       action={(title,fn,light)=>action(title,()=>run(fn),light)}
@@ -208,7 +242,7 @@ function Bank({dark,setMode}){
       if(cloud){await result(cloud.auth.signOut());setData(null)}else setName(name==='alex'?'nina':'alex');
       pending.current=null;setTarget('');setAmount('');setQuery('');go('Přehled')
     }),true)}</View>}
-    {tab==='Nastavení'&&<Settings dark={dark} setMode={setMode} action={action} run={run} name={name} go={go}/>}
+    {tab==='Nastavení'&&<Settings dark={dark} setMode={setMode} action={action} run={run} name={name} go={go} balanceControls={<>{!editing&&action('Upravit zůstatek',editBalance,true)}{balanceForm}</>}/>}
     </>}</ScrollView>
     {ready&&account&&<View style={s.nav}>{tabs.map(([title,icon])=><Pressable key={title} disabled={busy} accessibilityRole="tab" accessibilityState={{selected:tab===title}} onPress={()=>go(title)} style={s.navItem}><Text style={[s.icon,tab===title&&s.active]}>{icon}</Text><Text style={[s.caption,tab===title&&s.activeCaption]}>{title}</Text></Pressable>)}</View>}
   </SafeAreaView>
