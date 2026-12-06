@@ -9,7 +9,7 @@ declare
   saved jsonb;
   collection jsonb;
 begin
-  if token is null or scheme is null or scheme not in ('Visa','Mastercard')
+  if token is null or scheme is null or scheme not in ('Visa','Mastercard','American Express')
     or shade is null or shade not in ('ocean','plum','graphite')
     or title is null or length(trim(title)) not between 1 and 32 then
     raise exception 'Zkontroluj typ, barvu a název karty.';

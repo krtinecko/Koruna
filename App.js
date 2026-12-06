@@ -1,3 +1,4 @@
+import {Theme,useDark} from './theme';
 import {Cards} from './Cards';
 import React,{useEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Alert,AppState,Pressable,RefreshControl,ScrollView,StatusBar,StyleSheet,Text,TextInput,View} from 'react-native';
@@ -9,22 +10,51 @@ import {cloud,result,wallet} from './cloud';
 
 const tabs=[['Přehled','◈'],['Platby','⇄'],['Historie','◷'],['Karty','▤'],['Profil','◎']];
 const localKey='koruna.demo.v1';
-function Label({children,style}) {return <Text style={[s.label,style]}>{children}</Text>}
+function Label({children,style}) {const s=useStyles();return <Text style={[s.label,style]}>{children}</Text>}
 function Button({title,onPress,light=false,disabled=false}) {
-  return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={({pressed})=>[s.button,light&&s.light,(disabled||pressed)&&{opacity:0.6}]}><Text style={s.buttonText}>{title}</Text></Pressable>
+  const s=useStyles();
+  return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={({pressed})=>[s.button,light&&s.light,(disabled||pressed)&&{opacity:0.6}]}><Text style={[s.buttonText,light&&s.secondaryText]}>{title}</Text></Pressable>
 }
 function Field({label,...props}) {
-  return <View style={{gap:6}}><Label>{label}</Label><TextInput accessibilityLabel={label} autoCapitalize="none" autoCorrect={false} placeholderTextColor="#66776e" style={s.input} {...props}/></View>
+  const s=useStyles();
+  return <View style={{gap:6}}><Label>{label}</Label><TextInput accessibilityLabel={label} autoCapitalize="none" autoCorrect={false} placeholderTextColor={s.hint.color} style={s.input} {...props}/></View>
 }
 function Rows({rows,name}) {
+  const s=useStyles();
   if(!rows.length) return <Label>Žádné odpovídající pohyby.</Label>;
   return <View style={s.panel}>{rows.map(row=>{
     const incoming=row.to===name;
     const other=incoming?row.from:row.to;
-    return <View key={row.id} style={s.row}><Text style={[s.arrow,incoming&&{backgroundColor:'#dbf5e4'}]}>{incoming?'↙':'↗'}</Text><View style={{flex:1}}><Text style={s.bold}>{other==='#sim'?'Úprava zůstatku':other==='koruna'?'Startovní vklad':'@'+other}</Text><Label>{new Date(row.time).toLocaleDateString('cs-CZ')}</Label></View><Text style={[s.bold,{color:incoming?'#136541':'#172e24'}]}>{incoming?'+':'−'}{money(row.amount)}</Text></View>
+    return <View key={row.id} style={s.row}><Text style={[s.arrow,incoming&&{backgroundColor:'#dbf5e4'}]}>{incoming?'↙':'↗'}</Text><View style={{flex:1}}><Text style={s.bold}>{other==='#sim'?'Úprava zůstatku':other==='koruna'?'Startovní vklad':'@'+other}</Text><Label>{new Date(row.time).toLocaleDateString('cs-CZ')}</Label></View><Text style={[s.bold,{color:incoming?s.positive.color:s.bold.color}]}>{incoming?'+':'−'}{money(row.amount)}</Text></View>
   })}</View>
 }
-function Bank(){
+function Settings({dark,setMode,action,run,name,go}){
+  const s=useStyles();
+  const [old,setOld]=useState(''),[next,setNext]=useState(''),[again,setAgain]=useState('');
+  async function changePassword(){
+    if(!old)throw Error('Zadej současné heslo.');
+    if(next.length<8)throw Error('Nové heslo musí mít alespoň 8 znaků.');
+    if(next!==again)throw Error('Nová hesla se neshodují.');
+    if(next===old)throw Error('Zvol jiné heslo než dosud.');
+    await result(cloud.auth.signInWithPassword({email:name+'@koruna.example',password:old}));
+    await result(cloud.auth.updateUser({password:next,current_password:old}));
+    setOld('');setNext('');setAgain('');
+    Alert.alert('Heslo změněno','Příště se přihlas novým heslem.');
+  }
+  return <><View style={s.panel}><Text style={s.h2}>Vzhled aplikace</Text><View style={s.tools}>
+    {action(dark?'Světlý':'✓ Světlý',()=>run(()=>setMode(false)),dark)}
+    {action(dark?'✓ Tmavý':'Tmavý',()=>run(()=>setMode(true)),!dark)}
+    </View></View>
+    {cloud?<View style={s.panel}><Text style={s.h2}>Změna hesla</Text>
+      <Field label="Současné heslo" secureTextEntry value={old} onChangeText={setOld}/>
+      <Field label="Nové heslo" secureTextEntry value={next} onChangeText={setNext}/>
+      <Field label="Zopakuj nové heslo" secureTextEntry value={again} onChangeText={setAgain}/>
+      {action('Uložit nové heslo',()=>run(changePassword))}
+    </View>:<Label>Heslo můžeš změnit u online účtu.</Label>}
+    {action('Zpět na profil',()=>go('Profil'),true)}</>;
+}
+function Bank({dark,setMode}){
+  const s=useStyles();
   const [data,setData]=useState(null),[name,setName]=useState('alex'),[tab,setTab]=useState('Přehled');
   const [busy,setBusy]=useState(false),[ready,setReady]=useState(false),[error,setError]=useState('');
   const [target,setTarget]=useState(''),[amount,setAmount]=useState(''),[query,setQuery]=useState('');
@@ -93,7 +123,7 @@ function Bank(){
     })}])
   }catch(e){setError(e.message)}}
   const action=(title,fn,light=false)=><Button title={title} onPress={fn} light={light} disabled={busy}/>;
-  return <SafeAreaView style={s.page}><StatusBar barStyle="dark-content"/><View style={s.header}><View style={s.identity}><Text style={s.mark}>K</Text><View><Text style={s.logo}>Koruna</Text><Label>{account?'@'+name:'Osobní účet'}</Label></View></View><Text style={s.tag}>{cloud?'ONLINE SIMULÁTOR':'LOKÁLNÍ DEMO'}</Text></View>
+  return <SafeAreaView style={s.page}><StatusBar barStyle={dark?"light-content":"dark-content"}/><View style={s.header}><View style={s.identity}><Text style={s.mark}>K</Text><View><Text style={s.logo}>Koruna</Text><Label>{account?'@'+name:'Osobní účet'}</Label></View></View><Text style={s.tag}>{cloud?'ONLINE SIMULÁTOR':'LOKÁLNÍ DEMO'}</Text></View>
     <ScrollView key={tab} keyboardShouldPersistTaps="handled" contentContainerStyle={s.body} refreshControl={account?<RefreshControl refreshing={busy} onRefresh={()=>run(refresh)}/>:undefined}>
     {!!error&&<Text accessibilityRole="alert" style={s.error}>{error}</Text>}
     {!ready?(busy?<ActivityIndicator/>:action('Zkusit znovu',()=>run(start))):!account?<><Text style={s.title}>{register?'Vytvořit účet':'Vítej v Koruně'}</Text><Label>Pro simulátor si zvol fiktivní přezdívku.</Label><Field label="Přezdívka" value={login} onChangeText={setLogin}/><Field label="Heslo" secureTextEntry value={password} onChangeText={setPassword}/>{action(register?'Založit účet':'Přihlásit se',()=>run(auth))}{action(register?'Už mám účet':'Vytvořit nový účet',()=>setRegister(!register),true)}</>:<>
@@ -126,19 +156,44 @@ function Bank(){
           await save({...data,accounts:data.accounts.map(a=>a.name===name?{...a,...change}:a)});
         }
       }}/>}
-    {tab==='Profil'&&<View style={s.panel}><Label>Majitel účtu</Label><Text style={s.h2}>@{name}</Text><Label>Tuto přezdívku může příjemce zadat při převodu.</Label>{action(cloud?'Odhlásit se':'Přepnout na @'+(name==='alex'?'nina':'alex'),()=>run(async()=>{
+    {tab==='Profil'&&<View style={s.panel}><Label>Majitel účtu</Label><Text style={s.h2}>@{name}</Text><Label>Tuto přezdívku může příjemce zadat při převodu.</Label>{action('Nastavení',()=>go('Nastavení'),true)}{action(cloud?'Odhlásit se':'Přepnout na @'+(name==='alex'?'nina':'alex'),()=>run(async()=>{
       if(cloud){await result(cloud.auth.signOut());setData(null)}else setName(name==='alex'?'nina':'alex');
       pending.current=null;setTarget('');setAmount('');setQuery('');go('Přehled')
     }),true)}</View>}
+    {tab==='Nastavení'&&<Settings dark={dark} setMode={setMode} action={action} run={run} name={name} go={go}/>}
     </>}</ScrollView>
-    {ready&&account&&<View style={s.nav}>{tabs.map(([title,icon])=><Pressable key={title} disabled={busy} accessibilityRole="tab" accessibilityState={{selected:tab===title}} onPress={()=>go(title)} style={s.navItem}><Text style={[s.icon,tab===title&&s.active]}>{icon}</Text><Text style={[s.caption,tab===title&&{color:'#104e38'}]}>{title}</Text></Pressable>)}</View>}
+    {ready&&account&&<View style={s.nav}>{tabs.map(([title,icon])=><Pressable key={title} disabled={busy} accessibilityRole="tab" accessibilityState={{selected:tab===title}} onPress={()=>go(title)} style={s.navItem}><Text style={[s.icon,tab===title&&s.active]}>{icon}</Text><Text style={[s.caption,tab===title&&s.activeCaption]}>{title}</Text></Pressable>)}</View>}
   </SafeAreaView>
 }
-export default function App(){return <SafeAreaProvider><Bank/></SafeAreaProvider>}
-const s=StyleSheet.create({
+export default function App(){
+  const [dark,setDark]=useState(null);
+  useEffect(()=>{Storage.getItem('koruna.theme').then(value=>setDark(value==='dark')).catch(()=>setDark(false))},[]);
+  async function setMode(value){
+    await Storage.setItem('koruna.theme',value?'dark':'light');setDark(value);
+  }
+  if(dark===null)return null;
+  return <SafeAreaProvider><Theme.Provider value={dark}><Bank dark={dark} setMode={setMode}/></Theme.Provider></SafeAreaProvider>;
+}
+const lightStyles=StyleSheet.create({
+  hint:{color:'#66776e'},positive:{color:'#136541'},secondaryText:{color:'#25241f'},activeCaption:{color:'#104e38'},
   identity:{flexDirection:'row',alignItems:'center',gap:10},mark:{fontWeight:'900',fontSize:23,backgroundColor:'#ffdf00',color:'#232421',paddingHorizontal:13,paddingVertical:6,borderRadius:14},pill:{color:'#393a35',backgroundColor:'#f2f1e9',paddingHorizontal:10,paddingVertical:4,borderRadius:12},tools:{flexDirection:'row',flexWrap:'wrap',gap:8},cardLink:{backgroundColor:'#fff0c1',padding:18,borderRadius:17,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},cardIcon:{backgroundColor:'#282927',paddingHorizontal:17,paddingVertical:10,color:'#ffe800',fontWeight:'900',borderRadius:7},
   page:{flex:1,backgroundColor:'#f7f6f1'},header:{paddingHorizontal:22,paddingVertical:14,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},logo:{fontSize:27,fontWeight:'900',letterSpacing:-1.6,color:'#242522'},tag:{fontSize:10,letterSpacing:1,fontWeight:'700',backgroundColor:'#eeede6',color:'#515149',padding:8,borderRadius:10},
   body:{padding:20,paddingBottom:36,gap:16},title:{fontSize:34,fontWeight:'800',letterSpacing:-1.4,color:'#252622'},hero:{overflow:'hidden',padding:20,gap:10,borderRadius:18,backgroundColor:'#ffffff'},ring:{position:'absolute',height:280,width:230,borderWidth:2,borderColor:'#dbab4855',borderRadius:115,transform:[{rotate:'30deg'}]},mint:{fontSize:13,fontWeight:'600',color:'#373832'},balance:{fontSize:39,color:'#222320',fontWeight:'700',letterSpacing:-1.4},
   button:{backgroundColor:'#ffe500',minHeight:49,borderRadius:15,padding:12,alignItems:'center',justifyContent:'center'},light:{backgroundColor:'#f2f1eb'},buttonText:{color:'#25241f',fontSize:16,fontWeight:'700'},section:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginTop:8},h2:{fontSize:21,fontWeight:'700',color:'#252622'},link:{color:'#176e85',fontWeight:'700',paddingVertical:8},panel:{padding:16,borderRadius:20,gap:14,backgroundColor:'white'},row:{flexDirection:'row',gap:10,alignItems:'center',paddingVertical:7},bold:{fontWeight:'700',color:'#252622'},arrow:{fontSize:20,color:'#244b36',backgroundColor:'#f0eee9',padding:9,borderRadius:14},label:{fontSize:14,color:'#696a61'},input:{backgroundColor:'white',borderWidth:1,borderColor:'#cadaCF',padding:13,borderRadius:12,fontSize:17,color:'#173624'},error:{backgroundColor:'#ffdfd6',padding:12,borderRadius:12,color:'#832917'},
   nav:{flexDirection:'row',borderTopWidth:1,borderColor:'#dbe3da',paddingVertical:7,backgroundColor:'white'},navItem:{flex:1,alignItems:'center',gap:3},icon:{fontSize:21,color:'#52675a',paddingHorizontal:12,borderRadius:12},active:{backgroundColor:'#fff29a',color:'#272722'},caption:{fontSize:11,fontWeight:'600',color:'#5a685f'}
 });
+
+const nightSurface='#222428',nightInk='#f4f3ed',nightMuted='#b9bdc1';
+const overrides={
+  page:{backgroundColor:'#141518'},panel:{backgroundColor:nightSurface},hero:{backgroundColor:nightSurface},
+  nav:{backgroundColor:nightSurface,borderColor:'#414348'},logo:{color:nightInk},title:{color:nightInk},h2:{color:nightInk},
+  bold:{color:nightInk},mint:{color:nightMuted},balance:{color:nightInk},label:{color:nightMuted},
+  hint:{color:nightMuted},input:{color:nightInk,backgroundColor:'#282b30',borderColor:'#585c62'},
+  positive:{color:'#93e6aa'},light:{backgroundColor:'#3c3e43'},secondaryText:{color:nightInk},
+  cardLink:{backgroundColor:'#413b25'},tag:{backgroundColor:'#333538',color:nightMuted},
+  pill:{backgroundColor:'#36383c',color:nightInk},link:{color:'#8ed8eb'},
+  icon:{color:nightMuted},active:{color:'#29271e',backgroundColor:'#ffe66c'},caption:{color:nightMuted},activeCaption:{color:'#ffe66c'}
+};
+const darkStyles={...lightStyles};
+for(const [key,value] of Object.entries(overrides))darkStyles[key]=StyleSheet.flatten([lightStyles[key],value]);
+function useStyles(){return useDark()?darkStyles:lightStyles}

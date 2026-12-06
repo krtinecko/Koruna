@@ -30,7 +30,10 @@ EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_TVUJ_VEREJNY_KLIC
 ## Více karet a úprava zůstatku
 V online projektu po základním supabase.sql spusť v SQL Editoru také zustatek.sql a karty.sql, každý jako samostatný dotaz. Pokud už účet používáš a ruční zůstatek funguje, stačí pro přidávání karet spustit karty.sql. V místním demu přeskoč nastavení databáze.
 
-V záložce Karty klepni na Přidat kartu. Zadej vlastní název, vyber Visa nebo Mastercard a jednu ze tří barev. Náhled se mění při výběru. Po vytvoření můžeš přepínat mezi kartami a každou samostatně pozastavit. Všechny patří k jednomu virtuálnímu účtu.
+V záložce Karty klepni na Přidat kartu. Zadej vlastní název, vyber Visa, Mastercard nebo American Express a jednu ze tří barev. Náhled se mění při výběru. Po vytvoření můžeš přepínat mezi kartami a každou samostatně pozastavit. Všechny patří k jednomu virtuálnímu účtu.
+
+## Nastavení profilu
+V Profil → Nastavení si vyber světlý nebo tmavý vzhled. Volba se ukládá na telefonu. U online účtu můžeš změnit heslo zadáním současného a dvojím zadáním nového. Pokud už karty používáš online, spusť aktualizovaný karty.sql pro podporu American Express.
 
 ## Soubory
 - App.js obsahuje české obrazovky a navigaci.
