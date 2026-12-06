@@ -11,6 +11,12 @@
         "backgroundColor": "#FFE500"
       }
     },
-    "icon": "./assets/koruna-badge.png"
+    "icon": "./assets/koruna-badge.png",
+    "extra": {
+      "eas": {
+        "projectId": "5db528b7-39c0-4fc3-af89-2af362e0acaf"
+      }
+    },
+    "owner": "krtineckos-team"
   }
 }
