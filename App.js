@@ -1,3 +1,4 @@
+import {OverviewHero} from './OverviewHero';
 import * as ImagePicker from 'expo-image-picker';
 import {ImageManipulator,SaveFormat} from 'expo-image-manipulator';
 import {KorunaLogo} from './Brand';
@@ -339,9 +340,8 @@ function Bank({dark,setMode}){
       <Pressable accessibilityRole="button" onPress={()=>setShowPassword(!showPassword)}><Text style={s.link}>{showPassword?'Skrýt heslo':'Zobrazit heslo'}</Text></Pressable>
       <Pressable accessibilityRole="button" disabled={busy} style={[s.button,{backgroundColor:dark?'#f7f7f2':'#212222'}]} onPress={()=>run(auth)}><Text style={[s.buttonText,{color:dark?'#202122':'white'}]}>{register?'Založit účet':'Přihlásit se'}</Text></Pressable>
       {action(register?'Už mám účet':'Vytvořit nový účet',()=>{setRegister(!register);setError('');setShowPassword(false)},true)}</View></>:<>
-    <Text style={s.title}>{page==='Přehled'?'Moje finance':page}</Text>
-    {page==='Přehled'&&<><View style={s.hero}><View style={s.section}><Text style={s.mint}>Běžný účet</Text><Text style={s.pill}>CZK</Text></View><Text adjustsFontSizeToFit numberOfLines={1} style={s.balance}>{money(account.balance)}</Text><Label>Disponibilní virtuální zůstatek</Label><View style={s.tools}>{action('↗  Platba',()=>go('Platby'))}{action('Upravit zůstatek',editBalance,true)}</View></View>
-    {balanceForm}
+    {page!=='Přehled'&&<Text style={s.title}>{page}</Text>}
+    {page==='Přehled'&&<><OverviewHero balance={account.balance} onPayment={()=>go('Platby')}/>
     <Savings key={name} account={account} action={action} run={run} apply={async({mode,pocket,title,units,token})=>{
       const create=mode==='create',deposit=mode==='deposit';
       if(cloud){
