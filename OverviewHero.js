@@ -1,10 +1,8 @@
-import React,{useEffect,useRef,useState} from 'react';
-import {AppState,Image,Pressable,StyleSheet,Text,View} from 'react-native';
-import Storage from 'expo-sqlite/kv-store';
+import React,{useState} from 'react';
+import {Image,Pressable,StyleSheet,Text,View} from 'react-native';
 import {money} from './bank.mjs';
-import {fetchCnbRates,validRates} from './exchangeRates.mjs';
+import {useCurrency} from './DisplayCurrency';
 
-const rateCacheKey='koruna.cnb-rates.v1';
 const rateFormat=new Intl.NumberFormat('cs-CZ',{minimumFractionDigits:2,maximumFractionDigits:2});
 const background=require('./assets/overview-gradient.png');
 
@@ -13,75 +11,57 @@ function rateText(value){
 }
 
 export function OverviewHero({balance,onPayment}){
-  const [rates,setRates]=useState(null);
-  const [status,setStatus]=useState('loading');
-  const requestId=useRef(0);
-  async function refreshRates(){
-    const id=++requestId.current;
-    setStatus('loading');
-    try{
-      const next=await fetchCnbRates();
-      if(requestId.current!==id)return;
-      setRates(next);
-      setStatus('ready');
-      Storage.setItem(rateCacheKey,JSON.stringify(next)).catch(()=>{});
-    }catch{
-      if(requestId.current===id)setStatus('offline');
-    }
+  const {rates,status,refreshRates,currency,preference,format,notice}=useCurrency();
+  const [size,setSize]=useState(null);
+  function measure(event){
+    const {width,height}=event.nativeEvent.layout;
+    if(width>0&&height>0)setSize(previous=>
+      previous?.width===width&&previous?.height===height?previous:{width,height});
   }
-  useEffect(()=>{
-    let mounted=true;
-    async function load(){
-      try{
-        const raw=await Storage.getItem(rateCacheKey);
-        if(raw&&mounted&&requestId.current===0){
-          const stored=JSON.parse(raw);
-          if(validRates(stored))setRates(stored);
-        }
-      }catch{}
-      if(mounted&&requestId.current===0)refreshRates();
-    }
-    load();
-    const sub=AppState.addEventListener('change',state=>{
-      if(state==='active')refreshRates();
-    });
-    return ()=>{mounted=false;requestId.current++;sub.remove()};
-  },[]);
 
   const statusLabel=status==='loading'?'Aktualizace…':status==='offline'?(rates?'Poslední uložené kurzy':'Kurzy nedostupné'):'Referenční kurzy';
-  return <View style={s.hero}>
-    <Image source={background} resizeMode="stretch" style={[StyleSheet.absoluteFill,{width:'100%',height:'100%'}]} accessibilityIgnoresInvertColors/>
-    <View style={s.rates}>
-      <View style={s.rateHeader}>
-        <Text style={s.rateTitle}>Kurzy ČNB{rates?' · '+rates.date:''}</Text>
-        <Pressable disabled={status==='loading'} onPress={refreshRates} accessibilityRole="button" accessibilityLabel="Obnovit kurzy" hitSlop={8}>
-          <Text style={s.refresh}>↻</Text>
-        </Pressable>
+  return <View style={[s.hero,!size&&{backgroundColor:'#18191e'}]} onLayout={measure}>
+    {size&&<Image pointerEvents="none" source={background} resizeMode="stretch"
+      style={[s.background,size]} accessibilityIgnoresInvertColors/>}
+    <View style={s.content}>
+      <View style={s.rates}>
+        <View style={s.rateHeader}>
+          <Text style={s.rateTitle}>Kurzy ČNB{rates?' · '+rates.date:''}</Text>
+          <Pressable disabled={status==='loading'} onPress={refreshRates} accessibilityRole="button" accessibilityLabel="Obnovit kurzy" hitSlop={8}>
+            <Text style={s.refresh}>↻</Text>
+          </Pressable>
+        </View>
+        <View style={s.rateRow}>
+          {[['EUR','🇪🇺'],['USD','🇺🇸']].map(([code,flag])=><View style={s.rate} key={code}>
+            <Text style={s.flag} accessibilityElementsHidden>{flag}</Text>
+            <View style={{flex:1,gap:3}}>
+              <Text style={s.currency}>1 {code}</Text>
+              <Text adjustsFontSizeToFit numberOfLines={1} style={s.rateValue}>{rateText(rates?.[code])}</Text>
+            </View>
+          </View>)}
+        </View>
+        <Text style={s.rateHint}>{statusLabel}</Text>
       </View>
-      <View style={s.rateRow}>
-        {[['EUR','🇪🇺'],['USD','🇺🇸']].map(([code,flag])=><View style={s.rate} key={code}>
-          <Text style={s.flag} accessibilityElementsHidden>{flag}</Text>
-          <View style={{flex:1,gap:3}}>
-            <Text style={s.currency}>1 {code}</Text>
-            <Text adjustsFontSizeToFit numberOfLines={1} style={s.rateValue}>{rateText(rates?.[code])}</Text>
-          </View>
-        </View>)}
+      <View style={s.account}>
+        <View style={s.accountHeader}><Text style={s.accountLabel}>Běžný účet</Text><Text style={s.pill}>{currency}</Text></View>
+        <Text adjustsFontSizeToFit numberOfLines={1} style={s.balance}>{format(balance)}</Text>
+        <Text style={s.accountHint}>Disponibilní virtuální zůstatek</Text>
+        {preference!=='CZK'&&<View style={{gap:3}}>
+          {currency!=='CZK'&&<Text style={s.accountHint}>{money(balance)} · původní zůstatek</Text>}
+          <Text style={s.accountHint}>{notice}</Text>
+        </View>}
       </View>
-      <Text style={s.rateHint}>{statusLabel}</Text>
+      <Pressable accessibilityRole="button" onPress={onPayment} style={({pressed})=>[s.pay,pressed&&{opacity:0.8}]}>
+        <Text style={s.payText}>↗  Nová platba</Text>
+      </Pressable>
     </View>
-    <View style={s.account}>
-      <View style={s.accountHeader}><Text style={s.accountLabel}>Běžný účet</Text><Text style={s.pill}>CZK</Text></View>
-      <Text adjustsFontSizeToFit numberOfLines={1} style={s.balance}>{money(balance)}</Text>
-      <Text style={s.accountHint}>Disponibilní virtuální zůstatek</Text>
-    </View>
-    <Pressable accessibilityRole="button" onPress={onPayment} style={({pressed})=>[s.pay,pressed&&{opacity:0.8}]}>
-      <Text style={s.payText}>↗  Nová platba</Text>
-    </Pressable>
   </View>;
 }
 
 const s=StyleSheet.create({
-  hero:{marginHorizontal:-20,marginTop:-12,paddingHorizontal:22,paddingTop:22,paddingBottom:22,gap:21,overflow:'hidden',borderTopLeftRadius:22,borderTopRightRadius:22},
+  hero:{marginHorizontal:-20,marginTop:-12,overflow:'hidden',borderTopLeftRadius:22,borderTopRightRadius:22},
+  background:{position:'absolute',top:0,left:0},
+  content:{paddingHorizontal:22,paddingTop:22,paddingBottom:22,gap:21},
   rates:{gap:9},
   rateHeader:{flexDirection:'row',justifyContent:'space-between',alignItems:'center'},
   rateTitle:{color:'#e5e5e1',fontSize:12,fontWeight:'700'},

@@ -1,4 +1,6 @@
 import {OverviewHero} from './OverviewHero';
+import {CurrencyProvider,useCurrency} from './DisplayCurrency';
+import {currencies} from './exchangeRates.mjs';
 import * as ImagePicker from 'expo-image-picker';
 import {ImageManipulator,SaveFormat} from 'expo-image-manipulator';
 import {KorunaLogo} from './Brand';
@@ -27,15 +29,17 @@ function Field({label,...props}) {
 }
 function Rows({rows,name}) {
   const s=useStyles();
+  const {format,currency}=useCurrency();
   if(!rows.length) return <Label>Žádné odpovídající pohyby.</Label>;
   return <View style={s.panel}>{rows.map(row=>{
     const incoming=row.to===name;
     const other=incoming?row.from:row.to;
-    return <View key={row.id} style={s.row}><Text style={s.arrow}>{incoming?'↙':'↗'}</Text><View style={{flex:1}}><Text style={s.bold}>{other==='#loan'?(incoming?'Čerpání půjčky':'Splátka půjčky'):other.startsWith('#save:')?'Spoření · '+other.split(':').slice(2).join(':'):other==='#sim'?'Úprava zůstatku':other==='koruna'?'Startovní vklad':'@'+other}</Text><Label>{new Date(row.time).toLocaleDateString('cs-CZ')}</Label></View><Text style={[s.bold,{color:incoming?s.positive.color:s.negative.color}]}>{incoming?'+':'−'}{money(row.amount)}</Text></View>
+    return <View key={row.id} style={s.row}><Text style={s.arrow}>{incoming?'↙':'↗'}</Text><View style={{flex:1}}><Text style={s.bold}>{other==='#loan'?(incoming?'Čerpání půjčky':'Splátka půjčky'):other.startsWith('#save:')?'Spoření · '+other.split(':').slice(2).join(':'):other==='#sim'?'Úprava zůstatku':other==='koruna'?'Startovní vklad':'@'+other}</Text><Label>{new Date(row.time).toLocaleDateString('cs-CZ')}</Label></View><View style={{alignItems:'flex-end',maxWidth:'52%',gap:2}}><Text numberOfLines={1} adjustsFontSizeToFit style={[s.bold,{color:incoming?s.positive.color:s.negative.color}]}>{incoming?'+':'−'}{format(row.amount)}</Text>{currency!=='CZK'&&<Label>{money(row.amount)}</Label>}</View></View>
   })}</View>
 }
 function Settings({dark,setMode,action,run,name,go,balanceControls}){
   const s=useStyles();
+  const {preference,setPreference,notice}=useCurrency();
   const [old,setOld]=useState(''),[next,setNext]=useState(''),[again,setAgain]=useState('');
   async function changePassword(){
     if(!old)throw Error('Zadej současné heslo.');
@@ -51,6 +55,13 @@ function Settings({dark,setMode,action,run,name,go,balanceControls}){
     {action(dark?'Světlý':'✓ Světlý',()=>run(()=>setMode(false)),dark)}
     {action(dark?'✓ Tmavý':'Tmavý',()=>run(()=>setMode(true)),!dark)}
     </View></View>
+    <View style={s.panel}><Text style={s.h2}>Měna zobrazení</Text>
+      <Label>Vyber měnu pro zůstatky a přehledy. Při zadávání částek se používají české koruny.</Label>
+      <View style={s.tools}>{[['CZK','🇨🇿'],['EUR','🇪🇺'],['USD','🇺🇸']].map(([code,flag])=><View key={code}>
+        {action((preference===code?'✓ ':'')+flag+' '+code,()=>run(()=>setPreference(code)),preference!==code)}
+      </View>)}</View>
+      {!!notice&&<Label>{notice}</Label>}
+    </View>
     {balanceControls}
     {cloud?<View style={s.panel}><Text style={s.h2}>Změna hesla</Text>
       <Field label="Současné heslo" secureTextEntry value={old} onChangeText={setOld}/>
@@ -95,13 +106,15 @@ function AvatarPicker({account,choose,busy,upload}){
       <Avatar account={{...account,avatar:id}}/></Pressable>)}</View><Button title="Vybrat fotku z galerie" onPress={upload} disabled={busy} light/></>;
 }
 function centsOrZero(value){try{return cents(value)}catch{return 0}}
-function Schedule({rows}){
+function Schedule({rows,original=false}){
   const s=useStyles();
+  const {format}=useCurrency();
   return <View style={{gap:8}}>{rows.map((r,i)=><View key={i} style={s.lineItem}>
-    <Label>{r.date}</Label><Text style={s.bold}>{r.remaining?money(r.remaining):'Splaceno ✓'}</Text></View>)}</View>;
+    <Label>{r.date}</Label><Text style={s.bold}>{r.remaining?(original?money(r.remaining):format(r.remaining)):'Splaceno ✓'}</Text></View>)}</View>;
 }
 function Loan({account,action,run,apply,lastBorrow}){
   const s=useStyles(),debt=account.debt||0;
+  const {format,currency}=useCurrency();
   const [mode,setMode]=useState(null),[amount,setAmount]=useState('');
   const pending=useRef(null);
   const [months,setMonths]=useState(3),[expanded,setExpanded]=useState(false);
@@ -129,15 +142,16 @@ function Loan({account,action,run,apply,lastBorrow}){
       })}]);
   }
   return <View style={s.panel}><Text style={s.h2}>Virtuální půjčka</Text><Label>{debt?'Zbývá splatit':'Bez úroků a poplatků · splácení kdykoliv'}</Label>
-    {debt>0&&<Text style={s.h2}>{money(debt)}</Text>}
-    {next&&<><Label>Další splátka {money(next.remaining)} · {next.date}</Label>{action(expanded?'Skrýt plán':'Splátkový plán',()=>setExpanded(!expanded),true)}{expanded&&<Schedule rows={activeRows}/>}</>}
+    {debt>0&&<><Text style={s.h2}>{format(debt)}</Text>{currency!=='CZK'&&<Label>{money(debt)}</Label>}</>}
+    {next&&<><Label>Další splátka {format(next.remaining)} · {next.date}</Label>{action(expanded?'Skrýt plán':'Splátkový plán',()=>setExpanded(!expanded),true)}{expanded&&<Schedule rows={activeRows}/>}</>}
     {mode==='borrow'&&<><Label>Doba splácení</Label><View style={s.tools}>{[3,6,12].map(m=><View key={m}>{action(m+' měs.',()=>setMonths(m),m!==months)}</View>)}</View></>}
     {mode?<><AmountPad label={mode==='borrow'?'Výše půjčky':'Výše splátky'} value={amount} onChangeText={setAmount}/>
-      {mode==='borrow'&&preview.length>0&&<><Label>Bez úroku · první splátka {money(preview[0].amount)} dne {preview[0].date}</Label>{action(expanded?'Skrýt rozpis':'Ukázat všechny splátky',()=>setExpanded(!expanded),true)}{expanded&&<Schedule rows={preview}/>}</>}
+      {mode==='borrow'&&preview.length>0&&<><Label>Bez úroku · první splátka {money(preview[0].amount)} dne {preview[0].date}</Label>{action(expanded?'Skrýt rozpis':'Ukázat všechny splátky',()=>setExpanded(!expanded),true)}{expanded&&<Schedule rows={preview} original/>}</>}
       <View style={s.tools}>{action('Zkontrolovat',()=>run(review))}{action('Zrušit',()=>setMode(null),true)}</View></>:action(debt?'Splatit část nebo vše':'Zadat výši půjčky',open,true)}</View>;
 }
 function Savings({account,action,run,apply}){
   const s=useStyles();
+  const {format,currency}=useCurrency();
   const [form,setForm]=useState(null),[input,setInput]=useState('');
   const pending=useRef(null);
   const pockets=Object.values(account.savings||{}).sort((a,b)=>a.title.localeCompare(b.title,'cs')||a.id.localeCompare(b.id));
@@ -156,7 +170,7 @@ function Savings({account,action,run,apply}){
   }
   return <><View style={s.section}><Text style={s.h2}>Spořicí účty</Text>{action('+ Přidat',()=>open('create'),true)}</View>
     {pockets.map(p=><View key={p.id} style={s.panel}><Label>Spořicí účet</Label><Text style={s.h2}>{p.title}</Text>
-      <Text style={s.bold}>{money(p.balance)}</Text><View style={s.tools}>
+      <Text style={s.bold}>{format(p.balance)}</Text>{currency!=='CZK'&&<Label>{money(p.balance)}</Label>}<View style={s.tools}>
       {action('Vložit',()=>open('deposit',p))}{action('Vybrat',()=>open('withdraw',p),true)}</View></View>)}
     {form&&<View style={s.panel}><Text style={s.h2}>{form.mode==='create'?'Nový spořicí účet':form.pocket.title}</Text>
       {form.mode==='create'?<Field label="Název spoření" maxLength={32} placeholder="Např. Na nový počítač" value={input} onChangeText={setInput}/>:<>
@@ -189,18 +203,19 @@ function summarize(rows,name,period,now=new Date()){
 }
 function Analytics({rows,name,action}){
   const s=useStyles(),[period,setPeriod]=useState('month');
+  const {format,notice}=useCurrency();
   const {totals,groups}=summarize(rows,name,period);
   function breakdown(title,group,color){
     const entries=[...group].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'cs'));
     if(!entries.length)return null;
     return <View style={s.panel}><Text style={s.h2}>{title}</Text>{entries.map(([key,value])=><View key={key} style={{gap:6}}>
-      <View style={s.lineItem}><Text style={[s.bold,{flex:1}]}>{key}</Text><Text style={s.bold}>{money(value)}</Text></View>
+      <View style={s.lineItem}><Text style={[s.bold,{flex:1}]}>{key}</Text><Text style={s.bold}>{format(value)}</Text></View>
       <View style={{height:6,borderRadius:3,backgroundColor:s.light.backgroundColor}}><View style={{height:6,borderRadius:3,width:(100*value/entries[0][1])+'%',backgroundColor:color}}/></View>
     </View>)}</View>;
   }
-  return <><View style={s.tools}>{[['month','Tento měsíc'],['last','Minulý měsíc'],['all','Celkem']].map(([key,title])=><View key={key}>{action(title,()=>setPeriod(key),key!==period)}</View>)}</View>
-    <View style={s.panel}><Text style={s.h2}>Převody mezi lidmi</Text><View style={s.lineItem}><Label>Přijato</Label><Text style={[s.bold,s.positive]}>{money(totals.incoming)}</Text></View>
-    <View style={s.lineItem}><Label>Odesláno</Label><Text style={[s.bold,s.negative]}>{money(totals.outgoing)}</Text></View></View>
+  return <>{!!notice&&<Label>{notice}</Label>}<View style={s.tools}>{[['month','Tento měsíc'],['last','Minulý měsíc'],['all','Celkem']].map(([key,title])=><View key={key}>{action(title,()=>setPeriod(key),key!==period)}</View>)}</View>
+    <View style={s.panel}><Text style={s.h2}>Převody mezi lidmi</Text><View style={s.lineItem}><Label>Přijato</Label><Text style={[s.bold,s.positive]}>{format(totals.incoming)}</Text></View>
+    <View style={s.lineItem}><Label>Odesláno</Label><Text style={[s.bold,s.negative]}>{format(totals.outgoing)}</Text></View></View>
     {breakdown('Komu posíláš peníze',groups.outgoing,s.negative.color)}
     {breakdown('Od koho dostáváš peníze',groups.incoming,s.positive.color)}
     {breakdown('Další pohyby na účtu',groups.other,'#c7a61e')}
@@ -220,6 +235,7 @@ function Launch({onDone}){
     </Animated.View></View>;
 }
 function Bank({dark,setMode}){
+  const {format,currency,notice}=useCurrency();
   const [introDone,setIntroDone]=useState(false),[showPassword,setShowPassword]=useState(false);
   const s=useStyles();
   const [data,setData]=useState(null),[name,setName]=useState('alex'),[tab,setTab]=useState('Přehled');
@@ -375,9 +391,9 @@ function Bank({dark,setMode}){
       <View style={{flex:1}}><Text style={s.h2}>Analytika pohybů</Text><Label>Příjmy a výdaje podle období</Label></View>
       <View style={{width:42,height:42,borderRadius:12,backgroundColor:'#ffe500',flexDirection:'row',alignItems:'flex-end',justifyContent:'center',paddingBottom:10,gap:3}}>
         {[9,15,23].map(height=><View key={height} style={{height,width:5,borderRadius:2,backgroundColor:'#25241f'}}/>)}</View>
-    </Pressable><Label>K dispozici máš {money(account.balance)}.</Label><View style={s.panel}><Field label="Přezdívka příjemce" placeholder="např. nina" value={target} onChangeText={setTarget}/>{!cloud&&action('Vybrat @'+(name==='alex'?'nina':'alex'),()=>setTarget(name==='alex'?'nina':'alex'),true)}<AmountPad label="Částka v Kč" value={amount} onChangeText={setAmount}/>{action('Zkontrolovat převod →',review)}</View></>}
+    </Pressable><Label>K dispozici máš {format(account.balance)}{currency!=='CZK'?' ('+money(account.balance)+')':''}.</Label><View style={s.panel}><Field label="Přezdívka příjemce" placeholder="např. nina" value={target} onChangeText={setTarget}/>{!cloud&&action('Vybrat @'+(name==='alex'?'nina':'alex'),()=>setTarget(name==='alex'?'nina':'alex'),true)}<AmountPad label="Částka v Kč" value={amount} onChangeText={setAmount}/>{action('Zkontrolovat převod →',review)}</View></>}
     {page==='Analytika'&&<Analytics rows={rows} name={name} action={action}/>}
-    {page==='Historie'&&<><Field label="Hledat v pohybech" placeholder="Přezdívka nebo částka" value={query} onChangeText={setQuery}/><Rows name={name} rows={rows.filter(r=>[r.from,r.to,money(r.amount).replace(/\s/g,''),r.from==='#sim'||r.to==='#sim'?'úprava zůstatku':r.from==='koruna'?'startovní vklad':''].join(' ').includes(query.trim().toLowerCase().replace(/\s/g,'')))}/></>}
+    {page==='Historie'&&<>{!!notice&&<Label>{notice}</Label>}<Field label="Hledat v pohybech" placeholder="Přezdívka nebo částka" value={query} onChangeText={setQuery}/><Rows name={name} rows={rows.filter(r=>[r.from,r.to,money(r.amount).replace(/\s/g,''),format(r.amount).replace(/\s/g,''),r.from==='#sim'||r.to==='#sim'?'úprava zůstatku':r.from==='koruna'?'startovní vklad':''].join(' ').includes(query.trim().toLowerCase().replace(/\s/g,'')))}/></>}
     {page==='Karty'&&<Cards key={name+(page===tab?'active':'hidden')} account={account} issued={rows.find(r=>r.from==='koruna'&&r.to===name)?.time} busy={busy}
       action={(title,fn,light)=>action(title,()=>run(fn),light)}
       onAdd={async(draft,token)=>{
@@ -425,12 +441,25 @@ function Bank({dark,setMode}){
 }
 export default function App(){
   const [dark,setDark]=useState(null);
-  useEffect(()=>{Storage.getItem('koruna.theme').then(value=>setDark(value==='dark')).catch(()=>setDark(false))},[]);
+  const [preference,setPreference]=useState('CZK');
+  useEffect(()=>{
+    let mounted=true;
+    Promise.allSettled([Storage.getItem('koruna.theme'),Storage.getItem('koruna.displayCurrency')]).then(([theme,currency])=>{
+      if(!mounted)return;
+      if(currency.status==='fulfilled'&&currencies.includes(currency.value))setPreference(currency.value);
+      setDark(theme.status==='fulfilled'&&theme.value==='dark');
+    });
+    return ()=>{mounted=false};
+  },[]);
+  async function changeCurrency(value){
+    if(!currencies.includes(value))return;
+    await Storage.setItem('koruna.displayCurrency',value);setPreference(value);
+  }
   async function setMode(value){
     await Storage.setItem('koruna.theme',value?'dark':'light');setDark(value);
   }
   if(dark===null)return null;
-  return <SafeAreaProvider><Theme.Provider value={dark}><Bank dark={dark} setMode={setMode}/></Theme.Provider></SafeAreaProvider>;
+  return <SafeAreaProvider><Theme.Provider value={dark}><CurrencyProvider preference={preference} setPreference={changeCurrency}><Bank dark={dark} setMode={setMode}/></CurrencyProvider></Theme.Provider></SafeAreaProvider>;
 }
 const lightStyles=StyleSheet.create({
   lineItem:{flexDirection:'row',justifyContent:'space-between',gap:10},hint:{color:'#66776e'},positive:{color:'#136541'},negative:{color:'#ab3035'},secondaryText:{color:'#25241f'},activeCaption:{color:'#765900'},

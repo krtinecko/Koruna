@@ -1,5 +1,20 @@
 const cnbUrl='https://www.cnb.cz/cs/financni-trhy/devizovy-trh/kurzy-devizoveho-trhu/kurzy-devizoveho-trhu/denni_kurz.txt';
 
+export const currencies=['CZK','EUR','USD'];
+const currencyFormats=Object.fromEntries(currencies.map(currency=>[
+  currency,new Intl.NumberFormat('cs-CZ',{style:'currency',currency})
+]));
+
+export function availableCurrency(preference,rates){
+  return currencies.includes(preference)&&preference!=='CZK'&&validRates(rates)?preference:'CZK';
+}
+
+export function displayMoney(amount,preference,rates){
+  const currency=availableCurrency(preference,rates);
+  const value=amount/100/(currency==='CZK'?1:rates[currency]);
+  return currencyFormats[currency].format(value);
+}
+
 export function validRates(value){
   return Boolean(value&&/^\d{2}\.\d{2}\.\d{4}$/.test(value.date)&&
     Number.isFinite(value.EUR)&&value.EUR>0&&Number.isFinite(value.USD)&&value.USD>0);
