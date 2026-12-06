@@ -27,6 +27,11 @@ EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_TVUJ_VEREJNY_KLIC
 5. Ukonči Expo v terminálu přes Ctrl+C a spusť npx expo start --clear. Po otevření uvidíš ONLINE SIMULÁTOR. Vytvoř dva různé účty s přezdívkami a vlastními testovacími hesly. Na jednom telefonu se mezi nimi můžeš odhlásit a přihlásit. Na druhém můžeš otevřít stejný projekt.
 6. Každý nový účet dostane 10 000 virtuálních Kč. Převod zadej pomocí přezdívky příjemce. Pro aktualizaci na druhém telefonu stáhni přehled prstem dolů.
 
+## Více karet a úprava zůstatku
+V online projektu po základním supabase.sql spusť v SQL Editoru také zustatek.sql a karty.sql, každý jako samostatný dotaz. Pokud už účet používáš a ruční zůstatek funguje, stačí pro přidávání karet spustit karty.sql. V místním demu přeskoč nastavení databáze.
+
+V záložce Karty klepni na Přidat kartu. Zadej vlastní název, vyber Visa nebo Mastercard a jednu ze tří barev. Náhled se mění při výběru. Po vytvoření můžeš přepínat mezi kartami a každou samostatně pozastavit. Všechny patří k jednomu virtuálnímu účtu.
+
 ## Soubory
 - App.js obsahuje české obrazovky a navigaci.
 - bank.mjs počítá částky v celých haléřích a provádí místní převody.

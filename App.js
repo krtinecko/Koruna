@@ -1,3 +1,4 @@
+import {Cards} from './Cards';
 import React,{useEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Alert,AppState,Pressable,RefreshControl,ScrollView,StatusBar,StyleSheet,Text,TextInput,View} from 'react-native';
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
@@ -6,7 +7,7 @@ import {randomUUID} from 'expo-crypto';
 import {cents,initialDemo,money,transfer,setDemoBalance} from './bank.mjs';
 import {cloud,result,wallet} from './cloud';
 
-const tabs=[['Přehled','◈'],['Platby','⇄'],['Historie','◷'],['Karta','▤'],['Profil','◎']];
+const tabs=[['Přehled','◈'],['Platby','⇄'],['Historie','◷'],['Karty','▤'],['Profil','◎']];
 const localKey='koruna.demo.v1';
 function Label({children,style}) {return <Text style={[s.label,style]}>{children}</Text>}
 function Button({title,onPress,light=false,disabled=false}) {
@@ -15,7 +16,6 @@ function Button({title,onPress,light=false,disabled=false}) {
 function Field({label,...props}) {
   return <View style={{gap:6}}><Label>{label}</Label><TextInput accessibilityLabel={label} autoCapitalize="none" autoCorrect={false} placeholderTextColor="#66776e" style={s.input} {...props}/></View>
 }
-function Art(){return <View pointerEvents="none" style={StyleSheet.absoluteFill}>{[0,1,2,3].map(i=><View key={i} style={[s.ring,{right:-154+i*17,top:-118+i*3}]}/>)}</View>}
 function Rows({rows,name}) {
   if(!rows.length) return <Label>Žádné odpovídající pohyby.</Label>;
   return <View style={s.panel}>{rows.map(row=>{
@@ -100,13 +100,32 @@ function Bank(){
     <Text style={s.title}>{tab==='Přehled'?'Moje finance':tab}</Text>
     {tab==='Přehled'&&<><View style={s.hero}><View style={s.section}><Text style={s.mint}>Běžný účet</Text><Text style={s.pill}>CZK</Text></View><Text adjustsFontSizeToFit numberOfLines={1} style={s.balance}>{money(account.balance)}</Text><Label>Disponibilní virtuální zůstatek</Label><View style={s.tools}>{action('↗  Platba',()=>go('Platby'))}{action('Upravit zůstatek',editBalance,true)}</View></View>
     {editing&&<View style={s.panel}><Text style={s.h2}>Upravit zůstatek</Text><Field label="Nový celkový zůstatek v Kč" keyboardType="decimal-pad" selectTextOnFocus value={desired} onChangeText={setDesired}/><View style={s.tools}>{action('Uložit částku',()=>run(applyBalance))}{action('Zrušit',()=>setEditing(false),true)}</View></View>}
-    <Pressable accessibilityRole="button" onPress={()=>go('Karta')} style={s.cardLink}><View><Text style={s.h2}>Moje karta</Text><Label>{account.frozen?'Pozastavená':'Aktivní'}  ·  •••• {account.card.slice(-4)}</Label></View><Text style={s.cardIcon}>K  /</Text></Pressable><View style={s.section}><Text style={s.h2}>Poslední pohyby</Text><Pressable onPress={()=>go('Historie')}><Text style={s.link}>Celá historie →</Text></Pressable></View><Rows rows={rows.slice(0,3)} name={name}/></>}
+    <Pressable accessibilityRole="button" onPress={()=>go('Karty')} style={s.cardLink}><View><Text style={s.h2}>Moje karty</Text><Label>Počet karet: {1+Object.keys(account.cards||{}).length}</Label></View><Text style={s.cardIcon}>K  /</Text></Pressable><View style={s.section}><Text style={s.h2}>Poslední pohyby</Text><Pressable onPress={()=>go('Historie')}><Text style={s.link}>Celá historie →</Text></Pressable></View><Rows rows={rows.slice(0,3)} name={name}/></>}
     {tab==='Platby'&&<><Label>K dispozici máš {money(account.balance)}.</Label><View style={s.panel}><Field label="Přezdívka příjemce" placeholder="např. nina" value={target} onChangeText={setTarget}/>{!cloud&&action('Vybrat @'+(name==='alex'?'nina':'alex'),()=>setTarget(name==='alex'?'nina':'alex'),true)}<Field label="Částka v Kč" keyboardType="decimal-pad" placeholder="0,00" value={amount} onChangeText={setAmount}/>{action('Zkontrolovat převod →',review)}</View></>}
     {tab==='Historie'&&<><Field label="Hledat v pohybech" placeholder="Přezdívka nebo částka" value={query} onChangeText={setQuery}/><Rows name={name} rows={rows.filter(r=>[r.from,r.to,money(r.amount).replace(/\s/g,''),r.from==='#sim'||r.to==='#sim'?'úprava zůstatku':r.from==='koruna'?'startovní vklad':''].join(' ').includes(query.trim().toLowerCase().replace(/\s/g,'')))}/></>}
-    {tab==='Karta'&&<><View style={[s.hero,{backgroundColor:'#ffe699'}]}><Art/><Text style={s.mint}>KORUNA    /    VIRTUAL</Text><Text style={[s.balance,{fontSize:26}]}>••••    {account.card.slice(-4)}</Text><Text style={s.mint}>@{name}   ·   {account.frozen?'Pozastavená':'Aktivní'}</Text></View><View style={s.panel}><Text style={s.h2}>Moje virtuální karta</Text><Label>Identifikátor karty</Label><Text selectable>{account.card}</Text>{action(account.frozen?'Aktivovat kartu':'Pozastavit kartu',()=>run(async()=>{
-      if(cloud){await result(cloud.rpc('koruna_card',{paused:!account.frozen}));await refresh()}
-      else await save({...data,accounts:data.accounts.map(a=>a.name===name?{...a,frozen:!a.frozen}:a)})
-    }),true)}</View></>}
+    {tab==='Karty'&&<Cards key={name} account={account} busy={busy}
+      action={(title,fn,light)=>action(title,()=>run(fn),light)}
+      onAdd={async(draft,token)=>{
+        if(cloud){
+          await result(cloud.rpc('koruna_add_card',{token,scheme:draft.scheme,shade:draft.shade,title:draft.title}));
+          await refresh();
+        }else{
+          const id='SIM-'+token;
+          const card={...draft,id,frozen:false,created:new Date().toISOString()};
+          await save({...data,accounts:data.accounts.map(a=>a.name===name?{...a,cards:{...a.cards,[id]:card}}:a)});
+        }
+      }}
+      onPause={async card=>{
+        const paused=!card.frozen;
+        const primary=card.id===account.card;
+        if(cloud){
+          await result(primary?cloud.rpc('koruna_card',{paused}):cloud.rpc('koruna_pause_extra_card',{card_id:card.id,paused}));
+          await refresh();
+        }else{
+          const change=primary?{frozen:paused}:{cards:{...account.cards,[card.id]:{...card,frozen:paused}}};
+          await save({...data,accounts:data.accounts.map(a=>a.name===name?{...a,...change}:a)});
+        }
+      }}/>}
     {tab==='Profil'&&<View style={s.panel}><Label>Majitel účtu</Label><Text style={s.h2}>@{name}</Text><Label>Tuto přezdívku může příjemce zadat při převodu.</Label>{action(cloud?'Odhlásit se':'Přepnout na @'+(name==='alex'?'nina':'alex'),()=>run(async()=>{
       if(cloud){await result(cloud.auth.signOut());setData(null)}else setName(name==='alex'?'nina':'alex');
       pending.current=null;setTarget('');setAmount('');setQuery('');go('Přehled')
