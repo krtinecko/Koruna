@@ -45,12 +45,8 @@ export function CurrencyProvider({preference,setPreference,children}){
   },[]);
 
   const currency=availableCurrency(preference,rates);
-  const notice=preference==='CZK'?'':currency==='CZK'?
-    (status==='loading'?'Čekám na kurzy ČNB · zatím v Kč':'Kurzy nedostupné · zatím v Kč'):
-    'Orientační přepočet podle ČNB · '+rates.date+(status==='offline'?' · uložený kurz':'');
-
   const value={
-    preference,setPreference,currency,rates,status,refreshRates,notice,
+    preference,setPreference,currency,rates,status,refreshRates,
     format:amount=>displayMoney(amount,preference,rates)
   };
   return <CurrencyContext.Provider value={value}>{children}</CurrencyContext.Provider>;

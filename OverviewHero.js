@@ -1,6 +1,5 @@
 import React,{useState} from 'react';
 import {Image,Pressable,StyleSheet,Text,View} from 'react-native';
-import {money} from './bank.mjs';
 import {useCurrency} from './DisplayCurrency';
 
 const rateFormat=new Intl.NumberFormat('cs-CZ',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -11,7 +10,7 @@ function rateText(value){
 }
 
 export function OverviewHero({balance,onPayment}){
-  const {rates,status,refreshRates,currency,preference,format,notice}=useCurrency();
+  const {rates,status,refreshRates,currency,format}=useCurrency();
   const [size,setSize]=useState(null);
   function measure(event){
     const {width,height}=event.nativeEvent.layout;
@@ -46,10 +45,6 @@ export function OverviewHero({balance,onPayment}){
         <View style={s.accountHeader}><Text style={s.accountLabel}>Běžný účet</Text><Text style={s.pill}>{currency}</Text></View>
         <Text adjustsFontSizeToFit numberOfLines={1} style={s.balance}>{format(balance)}</Text>
         <Text style={s.accountHint}>Disponibilní virtuální zůstatek</Text>
-        {preference!=='CZK'&&<View style={{gap:3}}>
-          {currency!=='CZK'&&<Text style={s.accountHint}>{money(balance)} · původní zůstatek</Text>}
-          <Text style={s.accountHint}>{notice}</Text>
-        </View>}
       </View>
       <Pressable accessibilityRole="button" onPress={onPayment} style={({pressed})=>[s.pay,pressed&&{opacity:0.8}]}>
         <Text style={s.payText}>↗  Nová platba</Text>
