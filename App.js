@@ -1,3 +1,4 @@
+import {installments} from './installments.mjs';
 import {AmountPad} from './AmountPad';
 import {Theme,useDark} from './theme';
 import {Cards} from './Cards';
@@ -55,27 +56,59 @@ function Settings({dark,setMode,action,run,name,go,balanceControls}){
     </View>:<Label>Heslo můžeš změnit u online účtu.</Label>}
     {action('Zpět na profil',()=>go('Profil'),true)}</>;
 }
-function Loan({account,action,run,apply}){
+const avatars={initials:['Iniciály',null,'#ffe778'],fox:['Liška','🦊','#ffcf9c'],panda:['Panda','🐼','#c9decb'],cat:['Kočka','🐱','#ead1ee'],owl:['Sova','🦉','#c2dcec'],bear:['Medvěd','🐻','#e5cdab']};
+function Avatar({account}){
+  const [label,symbol,color]=avatars[account.avatar]||avatars.initials;
+  return <View accessibilityLabel={label} style={{width:46,height:46,borderRadius:23,alignItems:'center',justifyContent:'center',backgroundColor:color}}>
+    <Text style={{fontWeight:'800',fontSize:21,color:'#242522'}}>{symbol||account.name.slice(0,2).toUpperCase()}</Text></View>;
+}
+function AvatarPicker({account,choose,busy}){
+  const s=useStyles();
+  return <><Text style={s.h2}>Profilovka</Text><View style={s.tools}>{Object.entries(avatars).map(([id,[label]])=>
+    <Pressable key={id} accessibilityRole="radio" accessibilityState={{checked:id===(account.avatar||'initials')}} accessibilityLabel={label} disabled={busy} onPress={()=>choose(id)}
+      style={{padding:4,borderRadius:30,borderWidth:2,borderColor:id===(account.avatar||'initials')?'#c3a300':'transparent'}}>
+      <Avatar account={{...account,avatar:id}}/></Pressable>)}</View></>;
+}
+function centsOrZero(value){try{return cents(value)}catch{return 0}}
+function Schedule({rows}){
+  const s=useStyles();
+  return <View style={{gap:8}}>{rows.map((r,i)=><View key={i} style={s.lineItem}>
+    <Label>{r.date}</Label><Text style={s.bold}>{r.remaining?money(r.remaining):'Splaceno ✓'}</Text></View>)}</View>;
+}
+function Loan({account,action,run,apply,lastBorrow}){
   const s=useStyles(),debt=account.debt||0;
   const [mode,setMode]=useState(null),[amount,setAmount]=useState('');
   const pending=useRef(null);
-  function open(){setMode(debt?'repay':'borrow');setAmount('');pending.current=null}
+  const [months,setMonths]=useState(3),[expanded,setExpanded]=useState(false);
+  const plan=debt&&account.loan_plan?.id===lastBorrow?account.loan_plan:null;
+  const activeRows=plan?installments(plan,debt):[];
+  const next=activeRows.find(r=>r.remaining);
+  let preview=[];
+  if(mode==='borrow'&&amount){
+    const principal=centsOrZero(amount);
+    if(principal>=months)preview=installments({principal,months,start:new Date().toISOString().slice(0,10)},principal);
+  }
+  function open(){setMode(debt?'repay':'borrow');setAmount(next?(next.remaining/100).toFixed(2).replace('.',','):'');setExpanded(false);pending.current=null}
   function review(){
     const units=cents(amount),borrow=mode==='borrow';
     if(borrow&&debt)throw Error('Nejdřív splať aktuální půjčku.');
     if(!borrow&&(units>debt||units>account.balance))throw Error('Splátka přesahuje dluh nebo dostupný zůstatek.');
-    const key=mode+'-'+units;
+    if(borrow&&units<months)throw Error('Částka musí pokrýt alespoň jeden haléř na každou splátku.');
+    const key=mode+'-'+units+'-'+months;
     if(pending.current?.key!==key)pending.current={key,token:randomUUID()};
     const token=pending.current.token;
     Alert.alert(borrow?'Potvrdit virtuální půjčku?':'Potvrdit splátku?',
-      (borrow?'Na účet dostaneš ':'Z běžného účtu se odečte ')+money(units)+'. Zbývající dluh bude '+money(borrow?units:debt-units)+'.',
+      (borrow?'Na účet dostaneš ':'Z běžného účtu se odečte ')+money(units)+'. Zbývající dluh bude '+money(borrow?units:debt-units)+'.'+(borrow?' Počet měsíčních splátek: '+months+'. První splátka '+money(preview[0].amount)+' dne '+preview[0].date+'.':''),
       [{text:'Zpět',style:'cancel'},{text:'Potvrdit',onPress:()=>run(async()=>{
-        await apply(units,borrow,token);setMode(null);setAmount('');pending.current=null;
+        await apply(units,borrow,token,months);setMode(null);setAmount('');pending.current=null;
       })}]);
   }
   return <View style={s.panel}><Text style={s.h2}>Virtuální půjčka</Text><Label>{debt?'Zbývá splatit':'Bez úroků a poplatků · splácení kdykoliv'}</Label>
     {debt>0&&<Text style={s.h2}>{money(debt)}</Text>}
+    {next&&<><Label>Další splátka {money(next.remaining)} · {next.date}</Label>{action(expanded?'Skrýt plán':'Splátkový plán',()=>setExpanded(!expanded),true)}{expanded&&<Schedule rows={activeRows}/>}</>}
+    {mode==='borrow'&&<><Label>Doba splácení</Label><View style={s.tools}>{[3,6,12].map(m=><View key={m}>{action(m+' měs.',()=>setMonths(m),m!==months)}</View>)}</View></>}
     {mode?<><AmountPad label={mode==='borrow'?'Výše půjčky':'Výše splátky'} value={amount} onChangeText={setAmount}/>
+      {mode==='borrow'&&preview.length>0&&<><Label>Bez úroku · první splátka {money(preview[0].amount)} dne {preview[0].date}</Label>{action(expanded?'Skrýt rozpis':'Ukázat všechny splátky',()=>setExpanded(!expanded),true)}{expanded&&<Schedule rows={preview}/>}</>}
       <View style={s.tools}>{action('Zkontrolovat',()=>run(review))}{action('Zrušit',()=>setMode(null),true)}</View></>:action(debt?'Splatit část nebo vše':'Zadat výši půjčky',open,true)}</View>;
 }
 function Savings({account,action,run,apply}){
@@ -177,7 +210,7 @@ function Bank({dark,setMode}){
   }catch(e){setError(e.message)}}
   const action=(title,fn,light=false)=><Button title={title} onPress={fn} light={light} disabled={busy}/>;
   const balanceForm=editing&&<View style={s.panel}><Text style={s.h2}>Upravit zůstatek</Text><AmountPad label="Nový celkový zůstatek v Kč" value={desired} onChangeText={setDesired}/><View style={s.tools}>{action('Uložit částku',()=>run(applyBalance))}{action('Zrušit',()=>setEditing(false),true)}</View></View>;
-  return <SafeAreaView style={s.page}><StatusBar barStyle={dark?"light-content":"dark-content"}/><View style={s.header}><View style={s.identity}><Text style={s.mark}>K</Text><View><Text style={s.logo}>Koruna</Text><Label>{account?'@'+name:'Osobní účet'}</Label></View></View><Text style={s.tag}>{cloud?'ONLINE SIMULÁTOR':'LOKÁLNÍ DEMO'}</Text></View>
+  return <SafeAreaView style={s.page}><StatusBar barStyle={dark?"light-content":"dark-content"}/><View style={s.header}>{account?<Pressable accessibilityLabel="Otevřít profil" accessibilityRole="button" onPress={()=>go('Profil')} style={[s.identity,{flex:1,minWidth:0}]}><Avatar account={account}/><View style={{flex:1}}><Label>Vítej v Koruně</Label><Text numberOfLines={1} style={s.h2}>{name}</Text></View></Pressable>:<View style={s.identity}><Text style={s.mark}>K</Text><Text style={s.logo}>Koruna</Text></View>}<Text style={s.tag}>{cloud?'ONLINE SIMULÁTOR':'LOKÁLNÍ DEMO'}</Text></View>
     <ScrollView key={tab} keyboardShouldPersistTaps="handled" contentContainerStyle={s.body} refreshControl={account?<RefreshControl refreshing={busy} onRefresh={()=>run(refresh)}/>:undefined}>
     {!!error&&<Text accessibilityRole="alert" style={s.error}>{error}</Text>}
     {!ready?(busy?<ActivityIndicator/>:action('Zkusit znovu',()=>run(start))):!account?<><Text style={s.title}>{register?'Vytvořit účet':'Vítej v Koruně'}</Text><Label>Pro simulátor si zvol fiktivní přezdívku.</Label><Field label="Přezdívka" value={login} onChangeText={setLogin}/><Field label="Heslo" secureTextEntry value={password} onChangeText={setPassword}/>{action(register?'Založit účet':'Přihlásit se',()=>run(auth))}{action(register?'Už mám účet':'Vytvořit nový účet',()=>setRegister(!register),true)}</>:<>
@@ -204,13 +237,13 @@ function Bank({dark,setMode}){
       }
       await save({...data,history,accounts:data.accounts.map(a=>a.name===name?{...a,balance,savings:pockets}:a)});
     }}/>
-    <Loan account={account} action={action} run={run} apply={async(units,borrow,token)=>{
-      if(cloud){await result(cloud.rpc('koruna_loan',{units,borrow,token}));await refresh();return}
+    <Loan account={account} lastBorrow={rows.find(r=>r.from==='#loan'&&r.to===name)?.id} action={action} run={run} apply={async(units,borrow,token,months)=>{
+      if(cloud){await result(borrow?cloud.rpc('koruna_planned_loan',{units,months,token}):cloud.rpc('koruna_loan',{units,borrow,token}));await refresh();return}
       if(data.history.some(r=>r.id===token))return;
       const delta=borrow?units:-units,debt=(account.debt||0)+delta,balance=account.balance+delta;
       if((borrow&&account.debt)||debt<0||balance<0||!Number.isSafeInteger(balance))throw Error('Zkontroluj částku a zůstatek.');
       const row={id:token,from:borrow?'#loan':name,to:borrow?name:'#loan',amount:units,time:new Date().toISOString()};
-      await save({...data,accounts:data.accounts.map(a=>a.name===name?{...a,debt,balance}:a),history:[row,...data.history]});
+      await save({...data,accounts:data.accounts.map(a=>a.name===name?{...a,debt,balance,loan_plan:borrow?{id:token,principal:units,months,start:row.time.slice(0,10)}:a.loan_plan}:a),history:[row,...data.history]});
     }}/>
     <Pressable accessibilityRole="button" onPress={()=>go('Karty')} style={s.cardLink}><View><Text style={s.h2}>Moje karty</Text><Label>Počet karet: {1+Object.keys(account.cards||{}).length}</Label></View><Text style={s.cardIcon}>K  /</Text></Pressable><View style={s.section}><Text style={s.h2}>Poslední pohyby</Text><Pressable onPress={()=>go('Historie')}><Text style={s.link}>Celá historie →</Text></Pressable></View><Rows rows={rows.slice(0,3)} name={name}/></>}
     {tab==='Platby'&&<><Label>K dispozici máš {money(account.balance)}.</Label><View style={s.panel}><Field label="Přezdívka příjemce" placeholder="např. nina" value={target} onChangeText={setTarget}/>{!cloud&&action('Vybrat @'+(name==='alex'?'nina':'alex'),()=>setTarget(name==='alex'?'nina':'alex'),true)}<AmountPad label="Částka v Kč" value={amount} onChangeText={setAmount}/>{action('Zkontrolovat převod →',review)}</View></>}
@@ -238,7 +271,7 @@ function Bank({dark,setMode}){
           await save({...data,accounts:data.accounts.map(a=>a.name===name?{...a,...change}:a)});
         }
       }}/>}
-    {tab==='Profil'&&<View style={s.panel}><Label>Majitel účtu</Label><Text style={s.h2}>@{name}</Text><Label>Tuto přezdívku může příjemce zadat při převodu.</Label>{action('Nastavení',()=>go('Nastavení'),true)}{action(cloud?'Odhlásit se':'Přepnout na @'+(name==='alex'?'nina':'alex'),()=>run(async()=>{
+    {tab==='Profil'&&<View style={s.panel}><AvatarPicker account={account} busy={busy} choose={choice=>run(async()=>{if(cloud){await result(cloud.rpc('koruna_avatar',{choice}));await refresh()}else await save({...data,accounts:data.accounts.map(a=>a.name===name?{...a,avatar:choice}:a)})})}/><Label>Majitel účtu</Label><Text style={s.h2}>@{name}</Text><Label>Tuto přezdívku může příjemce zadat při převodu.</Label>{action('Nastavení',()=>go('Nastavení'),true)}{action(cloud?'Odhlásit se':'Přepnout na @'+(name==='alex'?'nina':'alex'),()=>run(async()=>{
       if(cloud){await result(cloud.auth.signOut());setData(null)}else setName(name==='alex'?'nina':'alex');
       pending.current=null;setTarget('');setAmount('');setQuery('');go('Přehled')
     }),true)}</View>}
@@ -257,7 +290,7 @@ export default function App(){
   return <SafeAreaProvider><Theme.Provider value={dark}><Bank dark={dark} setMode={setMode}/></Theme.Provider></SafeAreaProvider>;
 }
 const lightStyles=StyleSheet.create({
-  hint:{color:'#66776e'},positive:{color:'#136541'},negative:{color:'#ab3035'},secondaryText:{color:'#25241f'},activeCaption:{color:'#765900'},
+  lineItem:{flexDirection:'row',justifyContent:'space-between',gap:10},hint:{color:'#66776e'},positive:{color:'#136541'},negative:{color:'#ab3035'},secondaryText:{color:'#25241f'},activeCaption:{color:'#765900'},
   identity:{flexDirection:'row',alignItems:'center',gap:10},mark:{fontWeight:'900',fontSize:23,backgroundColor:'#ffdf00',color:'#232421',paddingHorizontal:13,paddingVertical:6,borderRadius:14},pill:{color:'#393a35',backgroundColor:'#f2f1e9',paddingHorizontal:10,paddingVertical:4,borderRadius:12},tools:{flexDirection:'row',flexWrap:'wrap',gap:8},cardLink:{backgroundColor:'#fff0c1',padding:18,borderRadius:17,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},cardIcon:{backgroundColor:'#282927',paddingHorizontal:17,paddingVertical:10,color:'#ffe800',fontWeight:'900',borderRadius:7},
   page:{flex:1,backgroundColor:'#f7f6f1'},header:{paddingHorizontal:22,paddingVertical:14,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},logo:{fontSize:27,fontWeight:'900',letterSpacing:-1.6,color:'#242522'},tag:{fontSize:10,letterSpacing:1,fontWeight:'700',backgroundColor:'#eeede6',color:'#515149',padding:8,borderRadius:10},
   body:{padding:20,paddingBottom:36,gap:16},title:{fontSize:34,fontWeight:'800',letterSpacing:-1.4,color:'#252622'},hero:{overflow:'hidden',padding:20,gap:10,borderRadius:18,backgroundColor:'#ffffff'},ring:{position:'absolute',height:280,width:230,borderWidth:2,borderColor:'#dbab4855',borderRadius:115,transform:[{rotate:'30deg'}]},mint:{fontSize:13,fontWeight:'600',color:'#373832'},balance:{fontSize:39,color:'#222320',fontWeight:'700',letterSpacing:-1.4},
