@@ -4,7 +4,7 @@ import {AmountPad} from './AmountPad';
 import {Theme,useDark} from './theme';
 import {Cards} from './Cards';
 import React,{useEffect,useRef,useState} from 'react';
-import {AccessibilityInfo,PanResponder,Animated,ActivityIndicator,Alert,AppState,Pressable,RefreshControl,ScrollView,StatusBar,StyleSheet,Text,TextInput,View} from 'react-native';
+import {AccessibilityInfo,useWindowDimensions,Animated,ActivityIndicator,Alert,AppState,Pressable,RefreshControl,ScrollView,StatusBar,StyleSheet,Text,TextInput,View} from 'react-native';
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
 import Storage from 'expo-sqlite/kv-store';
 import {randomUUID} from 'expo-crypto';
@@ -223,8 +223,15 @@ function Bank({dark,setMode}){
   },[]);
   const account=data?.accounts.find(a=>a.name===name);
   const rows=data?.history.filter(r=>r.to===name||r.from===name)||[];
-  const offset=useRef(new Animated.Value(0)).current;
-  const direction=useRef(0);
+  const pager=useRef(null),userDrag=useRef(false);
+  const position=useRef(new Animated.Value(0)).current;
+  const windowWidth=useWindowDimensions().width;
+  const [measuredWidth,setMeasuredWidth]=useState(0);
+  const width=measuredWidth||windowWidth;
+  const index=tabs.findIndex(([title])=>title===tab);
+  const inPager=Boolean(account&&ready&&index>=0);
+  const selectedIndex=useRef(0);
+  selectedIndex.current=Math.max(0,index);
   const reduceMotion=useRef(false);
   useEffect(()=>{
     let mounted=true;
@@ -232,40 +239,27 @@ function Bank({dark,setMode}){
     const sub=AccessibilityInfo.addEventListener('reduceMotionChanged',value=>{reduceMotion.current=value});
     return ()=>{mounted=false;sub.remove()};
   },[]);
-  React.useLayoutEffect(()=>{
-    const sign=direction.current;
-    direction.current=0;
-    if(!sign||reduceMotion.current){offset.setValue(0);return}
-    offset.setValue(-sign*64);
-    const slide=Animated.timing(offset,{toValue:0,duration:185,useNativeDriver:true});
-    slide.start();
-    return ()=>slide.stop();
-  },[tab,offset]);
   function go(next){
-    const from=tabs.findIndex(([title])=>title===tab);
-    const to=tabs.findIndex(([title])=>title===next);
-    if(next!==tab)direction.current=from>=0&&to>=0?Math.sign(to-from):1;
+    const target=tabs.findIndex(([title])=>title===next);
+    userDrag.current=false;
+    if(inPager&&target>=0){
+      pager.current?.scrollTo({x:target*width,animated:!reduceMotion.current});
+    }
     setEditing(false);setError('');setTab(next);
   }
-  const swipe=React.useMemo(()=>{
-    const index=tabs.findIndex(([title])=>title===tab);
-    function canSwipe(dx){
-      const next=index+Math.sign(dx);
-      return index>=0&&next>=0&&next<tabs.length;
+  React.useLayoutEffect(()=>{
+    if(inPager){
+      const x=selectedIndex.current*width;
+      position.setValue(x);
+      pager.current?.scrollTo({x,animated:false});
     }
-    function settle(){Animated.timing(offset,{toValue:0,duration:reduceMotion.current?0:130,useNativeDriver:true}).start()}
-    return PanResponder.create({
-      onMoveShouldSetPanResponderCapture:(_,g)=>!lock.current&&g.numberActiveTouches===1&&Math.abs(g.dx)>16&&Math.abs(g.dx)>1.7*Math.abs(g.dy)&&canSwipe(g.dx),
-      onPanResponderGrant:()=>offset.stopAnimation(),
-      onPanResponderMove:(_,g)=>{if(!reduceMotion.current)offset.setValue(Math.max(-48,Math.min(48,g.dx*.32)))},
-      onPanResponderRelease:(_,g)=>{
-        if(!lock.current&&Math.abs(g.dx)>=52&&Math.abs(g.dx)>1.4*Math.abs(g.dy)&&canSwipe(g.dx)){
-          go(tabs[index+Math.sign(g.dx)][0]);
-        }else settle();
-      },
-      onPanResponderTerminate:settle
-    });
-  },[tab,offset]);
+  },[inPager,width,introDone,position]);
+  function finishSwipe(event){
+    if(!userDrag.current)return;
+    const target=Math.max(0,Math.min(tabs.length-1,Math.round(event.nativeEvent.contentOffset.x/width)));
+    userDrag.current=false;
+    if(target!==index){setEditing(false);setError('');setTab(tabs[target][0])}
+  }
   function editBalance(){
     setDesired((account.balance/100).toFixed(2).replace('.',','));
     setEditing(true);setError('');
@@ -309,9 +303,7 @@ function Bank({dark,setMode}){
   }catch(e){setError(e.message)}}
   const action=(title,fn,light=false)=><Button title={title} onPress={fn} light={light} disabled={busy}/>;
   const balanceForm=editing&&<View style={s.panel}><Text style={s.h2}>Upravit zůstatek</Text><AmountPad label="Nový celkový zůstatek v Kč" value={desired} onChangeText={setDesired}/><View style={s.tools}>{action('Uložit částku',()=>run(applyBalance))}{action('Zrušit',()=>setEditing(false),true)}</View></View>;
-  if(!introDone)return <Launch onDone={setIntroDone}/>;
-  return <SafeAreaView style={s.page}><StatusBar barStyle={dark?"light-content":"dark-content"}/>{account&&<View style={s.header}>{account?<Pressable accessibilityLabel="Otevřít profil" accessibilityRole="button" onPress={()=>go('Profil')} style={[s.identity,{flex:1,minWidth:0}]}><Avatar account={account}/><View style={{flex:1}}><Label>Vítej v Koruně</Label><Text numberOfLines={1} style={s.h2}>{name}</Text></View></Pressable>:<View style={s.identity}><KorunaLogo size={48}/><Text style={s.logo}>Koruna</Text></View>}<Text style={s.tag}>{cloud?'ONLINE SIMULÁTOR':'LOKÁLNÍ DEMO'}</Text></View>}
-    <View style={{flex:1,overflow:'hidden'}} {...(account&&ready?swipe.panHandlers:{})}><Animated.View style={{flex:1,transform:[{translateX:offset}]}}><ScrollView key={tab} keyboardShouldPersistTaps="handled" contentContainerStyle={[s.body,!account&&{flexGrow:1,justifyContent:'center',paddingHorizontal:28}]} refreshControl={account?<RefreshControl refreshing={busy} onRefresh={()=>run(refresh)}/>:undefined}>
+  function renderPage(page){return (<ScrollView key={page} nestedScrollEnabled keyboardShouldPersistTaps="handled" contentContainerStyle={[s.body,!account&&{flexGrow:1,justifyContent:'center',paddingHorizontal:28}]} refreshControl={account?<RefreshControl refreshing={busy} onRefresh={()=>run(refresh)}/>:undefined}>
     {!!error&&<Text accessibilityRole="alert" style={s.error}>{error}</Text>}
     {!ready?(busy?<ActivityIndicator/>:action('Zkusit znovu',()=>run(start))):!account?<><View style={{flexDirection:'row',alignItems:'center',justifyContent:'center',paddingVertical:36,gap:12}}><KorunaLogo size={48}/><Text style={s.title}>Koruna</Text></View>
       <View style={{gap:14}}><Text style={s.h2}>{register?'Vytvořit účet':'Přihlášení'}</Text>
@@ -320,8 +312,8 @@ function Bank({dark,setMode}){
       <Pressable accessibilityRole="button" onPress={()=>setShowPassword(!showPassword)}><Text style={s.link}>{showPassword?'Skrýt heslo':'Zobrazit heslo'}</Text></Pressable>
       <Pressable accessibilityRole="button" disabled={busy} style={[s.button,{backgroundColor:dark?'#f7f7f2':'#212222'}]} onPress={()=>run(auth)}><Text style={[s.buttonText,{color:dark?'#202122':'white'}]}>{register?'Založit účet':'Přihlásit se'}</Text></Pressable>
       {action(register?'Už mám účet':'Vytvořit nový účet',()=>{setRegister(!register);setError('');setShowPassword(false)},true)}</View></>:<>
-    <Text style={s.title}>{tab==='Přehled'?'Moje finance':tab}</Text>
-    {tab==='Přehled'&&<><View style={s.hero}><View style={s.section}><Text style={s.mint}>Běžný účet</Text><Text style={s.pill}>CZK</Text></View><Text adjustsFontSizeToFit numberOfLines={1} style={s.balance}>{money(account.balance)}</Text><Label>Disponibilní virtuální zůstatek</Label><View style={s.tools}>{action('↗  Platba',()=>go('Platby'))}{action('Upravit zůstatek',editBalance,true)}</View></View>
+    <Text style={s.title}>{page==='Přehled'?'Moje finance':page}</Text>
+    {page==='Přehled'&&<><View style={s.hero}><View style={s.section}><Text style={s.mint}>Běžný účet</Text><Text style={s.pill}>CZK</Text></View><Text adjustsFontSizeToFit numberOfLines={1} style={s.balance}>{money(account.balance)}</Text><Label>Disponibilní virtuální zůstatek</Label><View style={s.tools}>{action('↗  Platba',()=>go('Platby'))}{action('Upravit zůstatek',editBalance,true)}</View></View>
     {balanceForm}
     <Savings key={name} account={account} action={action} run={run} apply={async({mode,pocket,title,units,token})=>{
       const create=mode==='create',deposit=mode==='deposit';
@@ -352,10 +344,10 @@ function Bank({dark,setMode}){
       await save({...data,accounts:data.accounts.map(a=>a.name===name?{...a,debt,balance,loan_plan:borrow?{id:token,principal:units,months,start:row.time.slice(0,10)}:a.loan_plan}:a),history:[row,...data.history]});
     }}/>
     <Pressable accessibilityRole="button" onPress={()=>go('Karty')} style={s.cardLink}><View><Text style={s.h2}>Moje karty</Text><Label>Počet karet: {1+Object.keys(account.cards||{}).length}</Label></View><KorunaLogo size={40}/></Pressable><View style={s.section}><Text style={s.h2}>Poslední pohyby</Text><Pressable onPress={()=>go('Historie')}><Text style={s.link}>Celá historie →</Text></Pressable></View><Rows rows={rows.slice(0,3)} name={name}/>{action('Analytika pohybů',()=>go('Analytika'),true)}</>}
-    {tab==='Platby'&&<><Label>K dispozici máš {money(account.balance)}.</Label><View style={s.panel}><Field label="Přezdívka příjemce" placeholder="např. nina" value={target} onChangeText={setTarget}/>{!cloud&&action('Vybrat @'+(name==='alex'?'nina':'alex'),()=>setTarget(name==='alex'?'nina':'alex'),true)}<AmountPad label="Částka v Kč" value={amount} onChangeText={setAmount}/>{action('Zkontrolovat převod →',review)}</View></>}
-    {tab==='Analytika'&&<Analytics rows={rows} name={name} action={action}/>}
-    {tab==='Historie'&&<>{action('Analytika pohybů',()=>go('Analytika'),true)}<Field label="Hledat v pohybech" placeholder="Přezdívka nebo částka" value={query} onChangeText={setQuery}/><Rows name={name} rows={rows.filter(r=>[r.from,r.to,money(r.amount).replace(/\s/g,''),r.from==='#sim'||r.to==='#sim'?'úprava zůstatku':r.from==='koruna'?'startovní vklad':''].join(' ').includes(query.trim().toLowerCase().replace(/\s/g,'')))}/></>}
-    {tab==='Karty'&&<Cards key={name} account={account} issued={rows.find(r=>r.from==='koruna'&&r.to===name)?.time} busy={busy}
+    {page==='Platby'&&<><Label>K dispozici máš {money(account.balance)}.</Label><View style={s.panel}><Field label="Přezdívka příjemce" placeholder="např. nina" value={target} onChangeText={setTarget}/>{!cloud&&action('Vybrat @'+(name==='alex'?'nina':'alex'),()=>setTarget(name==='alex'?'nina':'alex'),true)}<AmountPad label="Částka v Kč" value={amount} onChangeText={setAmount}/>{action('Zkontrolovat převod →',review)}</View></>}
+    {page==='Analytika'&&<Analytics rows={rows} name={name} action={action}/>}
+    {page==='Historie'&&<>{action('Analytika pohybů',()=>go('Analytika'),true)}<Field label="Hledat v pohybech" placeholder="Přezdívka nebo částka" value={query} onChangeText={setQuery}/><Rows name={name} rows={rows.filter(r=>[r.from,r.to,money(r.amount).replace(/\s/g,''),r.from==='#sim'||r.to==='#sim'?'úprava zůstatku':r.from==='koruna'?'startovní vklad':''].join(' ').includes(query.trim().toLowerCase().replace(/\s/g,'')))}/></>}
+    {page==='Karty'&&<Cards key={name+(page===tab?'active':'hidden')} account={account} issued={rows.find(r=>r.from==='koruna'&&r.to===name)?.time} busy={busy}
       action={(title,fn,light)=>action(title,()=>run(fn),light)}
       onAdd={async(draft,token)=>{
         if(cloud){
@@ -378,13 +370,26 @@ function Bank({dark,setMode}){
           await save({...data,accounts:data.accounts.map(a=>a.name===name?{...a,...change}:a)});
         }
       }}/>}
-    {tab==='Profil'&&<View style={s.panel}><AvatarPicker account={account} busy={busy} choose={choice=>run(async()=>{if(cloud){await result(cloud.rpc('koruna_avatar',{choice}));await refresh()}else await save({...data,accounts:data.accounts.map(a=>a.name===name?{...a,avatar:choice}:a)})})}/><Label>Majitel účtu</Label><Text style={s.h2}>@{name}</Text><Label>Tuto přezdívku může příjemce zadat při převodu.</Label>{action('Nastavení',()=>go('Nastavení'),true)}{action(cloud?'Odhlásit se':'Přepnout na @'+(name==='alex'?'nina':'alex'),()=>run(async()=>{
+    {page==='Profil'&&<View style={s.panel}><AvatarPicker account={account} busy={busy} choose={choice=>run(async()=>{if(cloud){await result(cloud.rpc('koruna_avatar',{choice}));await refresh()}else await save({...data,accounts:data.accounts.map(a=>a.name===name?{...a,avatar:choice}:a)})})}/><Label>Majitel účtu</Label><Text style={s.h2}>@{name}</Text><Label>Tuto přezdívku může příjemce zadat při převodu.</Label>{action('Nastavení',()=>go('Nastavení'),true)}{action(cloud?'Odhlásit se':'Přepnout na @'+(name==='alex'?'nina':'alex'),()=>run(async()=>{
       if(cloud){await result(cloud.auth.signOut());setData(null)}else setName(name==='alex'?'nina':'alex');
       pending.current=null;setTarget('');setAmount('');setQuery('');go('Přehled')
     }),true)}</View>}
-    {tab==='Nastavení'&&<Settings dark={dark} setMode={setMode} action={action} run={run} name={name} go={go} balanceControls={<>{!editing&&action('Upravit zůstatek',editBalance,true)}{balanceForm}</>}/>}
-    </>}</ScrollView></Animated.View></View>
-    {ready&&account&&<View style={s.nav}>{tabs.map(([title,icon])=><Pressable key={title} disabled={busy} accessibilityRole="tab" accessibilityState={{selected:tab===title}} onPress={()=>go(title)} style={s.navItem}><Text style={[s.icon,tab===title&&s.active]}>{icon}</Text><Text style={[s.caption,tab===title&&s.activeCaption]}>{title}</Text></Pressable>)}</View>}
+    {page==='Nastavení'&&<Settings dark={dark} setMode={setMode} action={action} run={run} name={name} go={go} balanceControls={<>{!editing&&action('Upravit zůstatek',editBalance,true)}{balanceForm}</>}/>}
+    </>}</ScrollView>)}
+  if(!introDone)return <Launch onDone={setIntroDone}/>;
+  return <SafeAreaView style={s.page}><StatusBar barStyle={dark?"light-content":"dark-content"}/>{account&&<View style={s.header}>{account?<Pressable accessibilityLabel="Otevřít profil" accessibilityRole="button" onPress={()=>go('Profil')} style={[s.identity,{flex:1,minWidth:0}]}><Avatar account={account}/><View style={{flex:1}}><Label>Vítej v Koruně</Label><Text numberOfLines={1} style={s.h2}>{name}</Text></View></Pressable>:<View style={s.identity}><KorunaLogo size={48}/><Text style={s.logo}>Koruna</Text></View>}<Text style={s.tag}>{cloud?'ONLINE SIMULÁTOR':'LOKÁLNÍ DEMO'}</Text></View>}
+    {inPager?<View style={{flex:1}} onLayout={e=>{const w=e.nativeEvent.layout.width;if(w>0)setMeasuredWidth(w)}}>
+      <Animated.ScrollView ref={pager} horizontal pagingEnabled disableIntervalMomentum directionalLockEnabled
+        showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
+        scrollEnabled={!busy} scrollEventThrottle={16}
+        onScroll={Animated.event([{nativeEvent:{contentOffset:{x:position}}}],{useNativeDriver:true})}
+        onScrollBeginDrag={()=>{userDrag.current=true}} onMomentumScrollEnd={finishSwipe}
+        onScrollEndDrag={e=>{const x=e.nativeEvent.contentOffset.x;if(Math.abs(x-width*Math.round(x/width))<0.5&&!e.nativeEvent.velocity?.x)finishSwipe(e)}}>
+        {tabs.map(([title])=><View key={name+title} style={{width}} accessibilityElementsHidden={tab!==title}
+          importantForAccessibility={tab===title?'auto':'no-hide-descendants'}>{renderPage(title)}</View>)}
+      </Animated.ScrollView>
+    </View>:renderPage(tab)}
+    {ready&&account&&<View style={s.nav}>{inPager&&<Animated.View pointerEvents="none" style={{position:'absolute',top:0,left:width/10-12,width:24,height:3,borderRadius:2,backgroundColor:dark?'#ffe66c':'#b18c00',transform:[{translateX:position.interpolate({inputRange:[0,width],outputRange:[0,width/5]})}]}}/>}{tabs.map(([title,icon])=><Pressable key={title} disabled={busy} accessibilityRole="tab" accessibilityState={{selected:tab===title}} onPress={()=>go(title)} style={s.navItem}><Text style={[s.icon,tab===title&&s.active]}>{icon}</Text><Text style={[s.caption,tab===title&&s.activeCaption]}>{title}</Text></Pressable>)}</View>}
   </SafeAreaView>
 }
 export default function App(){
