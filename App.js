@@ -8,7 +8,7 @@ import {KorunaLogo} from './Brand';
 import {installments} from './installments.mjs';
 import {AmountPad} from './AmountPad';
 import {Theme,useDark} from './theme';
-import {Cards} from './Cards';
+import {Cards,accountCards} from './Cards';
 import React,{useEffect,useRef,useState} from 'react';
 import {AccessibilityInfo,useWindowDimensions,Animated,ActivityIndicator,Alert,AppState,Image,Keyboard,Pressable,RefreshControl,ScrollView,StatusBar,StyleSheet,Text,TextInput,View} from 'react-native';
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
@@ -443,7 +443,7 @@ function Bank({dark,setMode}){
       const row={id:token,from:borrow?'#loan':name,to:borrow?name:'#loan',amount:units,time:new Date().toISOString()};
       await save({...data,accounts:data.accounts.map(a=>a.name===name?{...a,debt,balance,loan_plan:borrow?{id:token,principal:units,months,start:row.time.slice(0,10)}:a.loan_plan}:a),history:[row,...data.history]});
     }}/>
-    <Pressable accessibilityRole="button" onPress={()=>go('Karty')} style={s.cardLink}><View><Text style={s.h2}>Moje karty</Text><Label>Počet karet: {1+Object.keys(account.cards||{}).length}</Label></View><KorunaLogo size={40}/></Pressable><View style={s.section}><Text style={s.h2}>Poslední pohyby</Text><Pressable onPress={()=>go('Historie')}><Text style={s.link}>Celá historie →</Text></Pressable></View><Rows rows={rows.slice(0,3)} name={name}/></>}
+    <Pressable accessibilityRole="button" onPress={()=>go('Karty')} style={s.cardLink}><View><Text style={s.h2}>Moje karty</Text><Label>Počet karet: {accountCards(account).length}</Label></View><KorunaLogo size={40}/></Pressable><View style={s.section}><Text style={s.h2}>Poslední pohyby</Text><Pressable onPress={()=>go('Historie')}><Text style={s.link}>Celá historie →</Text></Pressable></View><Rows rows={rows.slice(0,3)} name={name}/></>}
     {page==='Platby'&&<><Pressable accessibilityRole="button" onPress={()=>go('Analytika')} style={s.cardLink}>
       <View style={{flex:1}}><Text style={s.h2}>Analytika pohybů</Text><Label>Příjmy a výdaje podle období</Label></View>
       <View style={{width:42,height:42,borderRadius:12,backgroundColor:'#ffe500',flexDirection:'row',alignItems:'flex-end',justifyContent:'center',paddingBottom:10,gap:3}}>
@@ -451,7 +451,7 @@ function Bank({dark,setMode}){
     </Pressable><Label>K dispozici máš {format(account.balance)}.</Label><View style={s.panel}><Field label="Přezdívka příjemce" placeholder="např. nina" value={target} onChangeText={setTarget}/>{!cloud&&action('Vybrat @'+(name==='alex'?'nina':'alex'),()=>setTarget(name==='alex'?'nina':'alex'),true)}<AmountPad label="Částka v Kč" value={amount} onChangeText={setAmount}/>{action('Pokračovat ke kontrole →',review)}</View></>}
     {page==='Analytika'&&<Analytics rows={rows} name={name} action={action}/>}
     {page==='Historie'&&<><Field label="Hledat v pohybech" placeholder="Přezdívka nebo částka" value={query} onChangeText={setQuery}/><Rows name={name} rows={rows.filter(r=>[r.from,r.to,money(r.amount).replace(/\s/g,''),format(r.amount).replace(/\s/g,''),r.from==='#sim'||r.to==='#sim'?'úprava zůstatku':r.from==='koruna'?'startovní vklad':''].join(' ').includes(query.trim().toLowerCase().replace(/\s/g,'')))}/></>}
-    {page==='Karty'&&<Cards key={name+(page===tab?'active':'hidden')} account={account} issued={rows.find(r=>r.from==='koruna'&&r.to===name)?.time} busy={busy}
+    {page==='Karty'&&<Cards key={name+(page===tab?'active':'hidden')} account={account} issued={rows.find(r=>r.from==='koruna'&&r.to===name)?.time} busy={busy} run={run} error={error} clearError={()=>setError('')}
       action={(title,fn,light)=>action(title,()=>run(fn),light)}
       onAdd={async(draft,token)=>{
         if(cloud){
@@ -462,6 +462,19 @@ function Bank({dark,setMode}){
           const card={...draft,id,frozen:false,created:new Date().toISOString()};
           await save({...data,accounts:data.accounts.map(a=>a.name===name?{...a,cards:{...a.cards,[id]:card}}:a)});
         }
+      }}
+      onRemove={async card=>{
+        if(cloud){
+          await result(cloud.rpc('koruna_remove_card',{card_id:card.id}));
+          await refresh();
+          return;
+        }
+        const cards={...account.cards};
+        delete cards[card.id];
+        const updated=card.id===account.card
+          ?{...account,primary_card_removed:true,frozen:true,cards}
+          :{...account,cards};
+        await save({...data,accounts:data.accounts.map(a=>a.name===name?updated:a)});
       }}
       onPause={async card=>{
         const paused=!card.frozen;

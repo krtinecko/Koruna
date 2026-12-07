@@ -3,6 +3,7 @@ import {ActivityIndicator,Modal,Pressable,ScrollView,StyleSheet,Text,View} from 
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {KorunaLogo} from './Brand';
 import {money} from './bank.mjs';
+import {maskedCardNumber} from './cardNumber.mjs';
 import {useDark} from './theme';
 
 export function TransferReview({payment,busy,error,onConfirm,onClose}){
@@ -28,6 +29,19 @@ export function SavingsReview({review,format,busy,error,onConfirm,onClose}){
       {label:'Vrácení zůstatku',value:'Běžný účet'},
       {label:'Akce',value:'Zrušení virtuálního účtu'}
     ]} confirmLabel="Potvrdit a smazat účet" cancelLabel="Zrušit"
+    busy={busy} error={error} onConfirm={onConfirm} onClose={onClose}/>;
+}
+
+export function CardRemovalReview({review,busy,error,onConfirm,onClose}){
+  const card=review.card;
+  return <ReviewScreen completed={review.completed} title="Odebrání karty"
+    caption={review.completed?'Virtuální karta odebrána':'Vybraná virtuální karta'}
+    amount={card.title} subtitle={maskedCardNumber(card)} symbol="−"
+    detailsTitle="Údaje o kartě" details={[
+      {label:'Typ karty',value:card.scheme},
+      {label:'Číslo karty',value:maskedCardNumber(card)},
+      {label:'Akce',value:'Trvalé odebrání virtuální karty'}
+    ]} confirmLabel="Potvrdit a odebrat kartu" cancelLabel="Zrušit"
     busy={busy} error={error} onConfirm={onConfirm} onClose={onClose}/>;
 }
 

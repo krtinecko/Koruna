@@ -4,6 +4,7 @@ import {View,Text,Pressable,TextInput,StyleSheet} from 'react-native';
 import {randomUUID} from 'expo-crypto';
 
 import {useDark} from './theme';
+import {CardRemovalReview} from './TransferReview';
 import {cardNumber,maskedCardNumber,demoDetails} from './cardNumber.mjs';
 
 const finishes={
@@ -26,37 +27,83 @@ function Choice({label,active,press,disabled}){
   const ink={color:active||!dark?'#252622':'#f5f4ed'};
   return <Pressable disabled={disabled} accessibilityRole="radio" accessibilityState={{checked:active}} onPress={press} style={[s.choice,dark&&{backgroundColor:'#26282b'},active&&s.chosen]}><Text style={ink}>{label}</Text></Pressable>
 }
-export function Cards({account,issued,action,onAdd,onPause,busy}){
+export function accountCards(account,issued){
+  const extras=Object.values(account.cards||{}).sort((a,b)=>(a.created||'').localeCompare(b.created||''));
+  if(!account.card||account.primary_card_removed)return extras;
   const original={id:account.card,created:issued,title:'Moje karta',scheme:'Visa',shade:'graphite',frozen:account.frozen};
-  const cards=[original,...Object.values(account.cards||{}).sort((a,b)=>a.created.localeCompare(b.created))];
+  return [original,...extras];
+}
+
+export function Cards({account,issued,action,onAdd,onPause,onRemove,busy,run,error,clearError}){
+  const cards=accountCards(account,issued);
   const [selected,select]=useState(account.card),[adding,showForm]=useState(false);
   const [scheme,setScheme]=useState('Visa'),[shade,setShade]=useState('ocean'),[title,setTitle]=useState('');
   const dark=useDark();
   const surface=dark?{backgroundColor:'#232529'}:null;
   const ink={color:dark?'#f5f4ed':'#252622'};
-  const [revealed,setRevealed]=useState(false);
+  const [revealedId,setRevealedId]=useState(null);
+  const [review,setReview]=useState(null);
   const pending=useRef(null);
-  const current=cards.find(c=>c.id===selected)||original;
-  const details=demoDetails(current);
+  const current=cards.find(c=>c.id===selected)||cards[0];
+  const revealed=Boolean(current&&revealedId===current.id);
+  const details=current?demoDetails(current):null;
   const draft={scheme,shade,title:title.trim(),id:'SIM-'+(pending.current||'0000')};
+
+  function openForm(){
+    setRevealedId(null);
+    pending.current=randomUUID();
+    showForm(true);
+  }
   async function submit(){
     if(!draft.title)throw Error('Zadej název karty.');
     const token=pending.current;
     await onAdd(draft,token);
     select('SIM-'+token);showForm(false);pending.current=null;setTitle('');
   }
+  function reviewRemoval(){
+    if(!current||busy)return;
+    clearError();
+    setRevealedId(null);
+    setReview({card:current,completed:false});
+  }
+  function closeReview(){
+    if(busy)return;
+    setReview(null);clearError();
+  }
+  function confirmRemoval(){
+    if(!review||review.completed||busy)return;
+    return run(async()=>{
+      await onRemove(review.card);
+      select(null);
+      setReview({...review,completed:true});
+    });
+  }
+
   return <View style={s.stack}>
-    {!adding&&cards.length>1&&<View style={s.options}>{cards.map(c=><Choice key={c.id} label={c.title+' · '+maskedCardNumber(c).split(' ').pop().replace(/•/g,'')} disabled={busy} active={c.id===current.id} press={()=>{setRevealed(false);select(c.id)}}/>)}</View>}
-    <Face card={adding?draft:current} owner={account.name} revealed={revealed&&!adding}/>
+    {!adding&&cards.length>1&&<View style={s.options}>{cards.map(c=><Choice key={c.id} label={c.title+' · '+maskedCardNumber(c).split(' ').pop().replace(/•/g,'')} disabled={busy} active={c.id===current?.id} press={()=>{setRevealedId(null);select(c.id)}}/>)}</View>}
+    {(adding||current)&&<Face card={adding?draft:current} owner={account.name} revealed={revealed&&!adding}/>}
     {adding?<View style={[s.panel,surface]}>
       <Text style={[s.heading,ink]}>Nová virtuální karta</Text>
       <Text style={ink}>Název karty</Text><TextInput placeholderTextColor={dark?'#b5b7ba':'#696a61'} style={[s.input,surface,ink]} editable={!busy} accessibilityLabel="Název karty" maxLength={32} placeholder="Např. Na výlety" value={title} onChangeText={setTitle}/>
       <Text style={ink}>Typ karty</Text><View style={s.options}>{['Visa','Mastercard','American Express'].map(value=><Choice key={value} label={value} active={scheme===value} disabled={busy} press={()=>setScheme(value)}/>)}</View>
       <Text style={ink}>Barva karty</Text><View style={s.options}>{Object.entries(finishes).map(([id,f])=><Choice key={id} label={f.label} active={shade===id} disabled={busy} press={()=>setShade(id)}/>)}</View>
       {action('Vytvořit kartu',submit)}{action('Zpět',()=>showForm(false),true)}
-    </View>:<><View style={[s.panel,surface]}><View style={s.line}><Text style={[s.heading,ink,{flex:1}]}>{current.title}</Text><Text style={ink}>{current.frozen?'Pozastavená':'Aktivní'}</Text></View><View style={s.line}><Text style={ink}>Platnost do</Text><Text style={ink}>{details.expiry}</Text></View>
-      <View style={s.line}><Text style={ink}>CVV</Text><Text style={ink}>{revealed?details.code:'•'.repeat(details.code.length)}</Text></View>
-      {action(revealed?'Skrýt údaje karty':'Ukázat číslo karty a CVV',()=>setRevealed(!revealed),true)}{action(current.frozen?'Aktivovat kartu':'Pozastavit kartu',()=>onPause(current),true)}</View>{action('+  Přidat kartu',()=>{setRevealed(false);pending.current=randomUUID();showForm(true)})}</>}
+    </View>:<>
+      {current?<View style={[s.panel,surface]}>
+        <View style={s.line}><Text style={[s.heading,ink,{flex:1}]}>{current.title}</Text><Text style={ink}>{current.frozen?'Pozastavená':'Aktivní'}</Text></View>
+        <View style={s.line}><Text style={ink}>Platnost do</Text><Text style={ink}>{details.expiry}</Text></View>
+        <View style={s.line}><Text style={ink}>CVV</Text><Text style={ink}>{revealed?details.code:'•'.repeat(details.code.length)}</Text></View>
+        {action(revealed?'Skrýt údaje karty':'Ukázat číslo karty a CVV',()=>setRevealedId(revealed?null:current.id),true)}
+        {action(current.frozen?'Aktivovat kartu':'Pozastavit kartu',()=>onPause(current),true)}
+        {action('Odebrat kartu',reviewRemoval,true)}
+      </View>:<View style={[s.panel,surface]}>
+        <Text style={[s.heading,ink]}>Zatím nemáš žádnou kartu</Text>
+        <Text style={ink}>Vytvoř si vlastní virtuální kartu.</Text>
+      </View>}
+      {action('+  Přidat kartu',openForm)}
+    </>}
+    {review&&<CardRemovalReview review={review} busy={busy} error={error}
+      onConfirm={confirmRemoval} onClose={closeReview}/>}
   </View>
 }
 const s=StyleSheet.create({
