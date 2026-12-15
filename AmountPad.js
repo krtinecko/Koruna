@@ -1,7 +1,9 @@
 import React,{useState} from 'react';
-import {Modal,Pressable,Text,View,ScrollView,StyleSheet,Keyboard} from 'react-native';
+import {Keyboard,Modal,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
-import {useDark} from './theme';
+import {usePalette} from './theme';
+
+const keys=[['1','2','3'],['4','5','6'],['7','8','9'],[',','0','⌫']];
 
 export function enterDigit(value,key){
   if(key==='⌫')return value.slice(0,-1);
@@ -15,60 +17,58 @@ function groupAmount(value){
   return (whole||'0').replace(/\B(?=(\d{3})+(?!\d))/g,' ')+(fraction===undefined?'':','+fraction);
 }
 
-const keys=[['1','2','3'],['4','5','6'],['7','8','9'],[',','0','⌫']];
+function DigitGrid({onKey}){
+  const p=usePalette();
+  return <View style={s.keys}>
+    {keys.map(row=><View key={row[0]} style={s.row}>{row.map(key=>
+      <Pressable accessibilityRole="button" accessibilityLabel={key==='⌫'?'Smazat číslici':key===','?'Desetinná čárka':key}
+        key={key} style={({pressed})=>[s.key,{backgroundColor:pressed?p.line:p.raised}]} onPress={()=>onKey(key)}>
+        <Text style={[s.keyText,{color:p.ink}]}>{key}</Text>
+      </Pressable>)}
+    </View>)}
+  </View>;
+}
+
+function AmountDisplay({value,label,available}){
+  const p=usePalette();
+  return <View style={s.display}>
+    <Text style={[s.caption,{color:p.muted}]}>{label}</Text>
+    <Text adjustsFontSizeToFit numberOfLines={1} style={[s.amount,{color:p.ink}]}>{groupAmount(value||'0,00')} Kč</Text>
+    {available&&<Text style={[s.caption,{color:p.muted}]}>K dispozici {available}</Text>}
+  </View>;
+}
+
+export function PaymentAmount({value,setValue,available}){
+  return <View style={s.keys}>
+    <AmountDisplay value={value} label="Částka platby" available={available}/>
+    <DigitGrid onKey={key=>setValue(value=>enterDigit(value,key))}/>
+  </View>;
+}
 
 export function AmountPad({label,value,onChangeText}){
-  const dark=useDark(),[open,setOpen]=useState(false),[draft,setDraft]=useState('');
-  const page=dark?'#17181a':'#faf9f5';
-  const ink={color:dark?'#f4f3ed':'#242520'};
-  const muted=dark?'#bbbcb8':'#626156';
-  const keySurface=dark?'#303238':'#ffffff';
-  const keyPressed=dark?'#45423a':'#fff1a0';
-  const display=dark?'#29271e':'#fff2a5';
-  const shown=groupAmount(draft);
+  const p=usePalette(),[open,setOpen]=useState(false),[draft,setDraft]=useState('');
   function close(){setOpen(false)}
-  function submit(){
-    onChangeText(draft.replace(/,$/,''));
-    close();
-  }
+  function submit(){onChangeText(draft.replace(/,$/,''));close();}
   return <View style={{gap:6}}>
-    <Text style={ink}>{label}</Text>
+    <Text style={{color:p.ink}}>{label}</Text>
     <Pressable accessibilityRole="button" accessibilityLabel={label+', '+(value||'0')+' Kč'}
-      style={[s.field,{borderColor:dark?'#676960':'#c6c7bd'}]} onPress={()=>{
-        Keyboard.dismiss();setDraft('');setOpen(true);
-      }}>
-      <Text style={[ink,{fontSize:18,fontWeight:'600'}]}>{value?groupAmount(value):'0,00'} Kč</Text>
-      <Text style={[ink,s.chevron]}>›</Text>
+      style={[s.field,{borderColor:p.line}]} onPress={()=>{Keyboard.dismiss();setDraft(value);setOpen(true);}}>
+      <Text style={{color:p.ink,fontSize:18,fontWeight:'600'}}>{groupAmount(value||'0,00')} Kč</Text>
+      <Text style={{color:p.ink,fontSize:25}}>›</Text>
     </Pressable>
     <Modal visible={open} animationType="slide" onRequestClose={close}>
-      <SafeAreaView style={{flex:1,backgroundColor:page}}>
+      <SafeAreaView style={{flex:1,backgroundColor:p.page}}>
         <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
-          <View style={[s.display,{backgroundColor:display}]}>
-            <View style={s.top}>
-              <Pressable accessibilityLabel="Zpět" accessibilityRole="button" onPress={close}
-                style={[s.back,{backgroundColor:dark?'#ffffff14':'#ffffff9e'}]}>
-                <Text style={[ink,s.chevron]}>‹</Text>
-              </Pressable>
-              <Text style={[s.label,ink]}>{label}</Text>
-              <View style={[s.currency,{backgroundColor:dark?'#ffffff14':'#ffffff9e'}]}><Text style={ink}>CZK</Text></View>
-            </View>
-            <Text style={[s.caption,{color:muted}]}>Zadej částku</Text>
-            <Text adjustsFontSizeToFit numberOfLines={1} style={[s.amount,ink]}>{shown} Kč</Text>
-          </View>
-          <View style={[s.padPanel,{backgroundColor:dark?'#222428':'#efeee9'}]}>
+          <Pressable accessibilityRole="button" onPress={close} style={[s.back,{backgroundColor:p.raised}]}>
+            <Text style={{color:p.ink,fontWeight:'700'}}>‹  Zpět</Text>
+          </Pressable>
+          <AmountDisplay value={draft} label={label}/>
+          <View style={s.padPanel}>
+            <DigitGrid onKey={key=>setDraft(value=>enterDigit(value,key))}/>
             <Pressable accessibilityRole="button" disabled={!draft} onPress={submit}
-              style={({pressed})=>[s.confirm,(!draft||pressed)&&{opacity:0.55}]}>
-              <Text style={s.confirmText}>Pokračovat</Text><Text style={s.confirmText}>→</Text>
+              style={({pressed})=>[s.confirm,{backgroundColor:p.accent},(!draft||pressed)&&{opacity:.55}]}>
+              <Text style={{fontWeight:'800',color:p.onAccent}}>Použít částku →</Text>
             </Pressable>
-            <View style={s.keys}>
-              {keys.map(row=><View key={row[0]} style={s.row}>{row.map(key=>
-                <Pressable accessibilityRole="button" accessibilityLabel={key==='⌫'?'Smazat číslici':key===','?'Desetinná čárka':key}
-                  key={key} style={({pressed})=>[s.key,{backgroundColor:pressed?keyPressed:keySurface}]}
-                  onPress={()=>setDraft(v=>enterDigit(v,key))}>
-                  <Text style={[s.keyText,ink]}>{key}</Text>
-                </Pressable>
-              )}</View>)}
-            </View>
           </View>
         </ScrollView>
       </SafeAreaView>
@@ -77,21 +77,15 @@ export function AmountPad({label,value,onChangeText}){
 }
 
 const s=StyleSheet.create({
-  field:{borderWidth:1,padding:14,borderRadius:12,flexDirection:'row',justifyContent:'space-between',alignItems:'center'},
-  chevron:{fontSize:27,lineHeight:30,fontWeight:'500'},
-  scroll:{flexGrow:1},
-  display:{padding:20,paddingBottom:28,borderBottomLeftRadius:26,borderBottomRightRadius:26,gap:12},
-  top:{flexDirection:'row',alignItems:'center',gap:10},
-  back:{width:44,height:44,borderRadius:14,justifyContent:'center',alignItems:'center'},
-  label:{fontSize:16,fontWeight:'700',flex:1},
-  currency:{borderRadius:12,paddingVertical:8,paddingHorizontal:12},
-  caption:{fontSize:14,marginTop:16,fontWeight:'500'},
-  amount:{fontSize:45,fontWeight:'800',fontVariant:['tabular-nums'],letterSpacing:-1.5},
-  padPanel:{marginTop:'auto',borderTopLeftRadius:26,borderTopRightRadius:26,padding:16,gap:14},
-  confirm:{backgroundColor:'#ffe500',borderRadius:18,minHeight:56,paddingHorizontal:20,flexDirection:'row',justifyContent:'space-between',alignItems:'center'},
-  confirmText:{fontSize:16,fontWeight:'800',color:'#24241f'},
-  keys:{gap:8},
-  row:{flexDirection:'row',gap:8},
-  key:{flex:1,minHeight:58,borderRadius:15,alignItems:'center',justifyContent:'center'},
-  keyText:{fontSize:25,fontWeight:'600',fontVariant:['tabular-nums']}
+  field:{borderWidth:1,padding:12,borderRadius:13,flexDirection:'row',justifyContent:'space-between',alignItems:'center'},
+  scroll:{flexGrow:1,padding:18},
+  back:{alignSelf:'flex-start',paddingHorizontal:13,minHeight:44,borderRadius:13,justifyContent:'center'},
+  display:{alignItems:'center',justifyContent:'center',minHeight:139,paddingVertical:14,gap:6},
+  caption:{fontSize:13,fontWeight:'600'},
+  amount:{alignSelf:'stretch',textAlign:'center',fontSize:45,fontWeight:'700',fontVariant:['tabular-nums'],letterSpacing:-1.7},
+  padPanel:{marginTop:'auto',gap:12},
+  confirm:{borderRadius:16,minHeight:51,alignItems:'center',justifyContent:'center'},
+  keys:{gap:8},row:{flexDirection:'row',gap:8},
+  key:{flex:1,minHeight:49,borderRadius:17,alignItems:'center',justifyContent:'center'},
+  keyText:{fontSize:22,fontWeight:'600',fontVariant:['tabular-nums']}
 });

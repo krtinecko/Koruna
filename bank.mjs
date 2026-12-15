@@ -29,3 +29,19 @@ export function transfer(data,from,to,amount,id) {
   if (sender.balance<amount) throw Error('Na účtu chybí prostředky.');
   return {accounts:data.accounts.map(a=>({...a,balance:a.balance+(a.name===to?amount:a.name===from?-amount:0)})),history:[{id,from,to,amount,time:new Date().toISOString()},...data.history]};
 }
+
+export function simulatePayment(data,from,to,amount,id) {
+  if (!Number.isSafeInteger(amount)||amount<1||amount>9999999999) throw Error('Neplatná částka.');
+  const previous=data.history.find(row=>row.id===id);
+  if(previous){
+    if(previous.from===from&&previous.to===to&&previous.amount===amount)return data;
+    throw Error('Neplatné potvrzení simulované platby.');
+  }
+  const account=data.accounts.find(entry=>entry.name===from);
+  if(!account||account.balance<amount)throw Error('Nedostatek virtuálních prostředků.');
+  return {
+    ...data,
+    accounts:data.accounts.map(entry=>entry===account?{...entry,balance:entry.balance-amount}:entry),
+    history:[{id,from,to,amount,time:new Date().toISOString()},...data.history]
+  };
+}

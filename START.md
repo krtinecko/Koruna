@@ -48,6 +48,12 @@ V záložce Karty klepni na Přidat kartu. Zadej vlastní název, vyber Visa, Ma
 ## Nastavení profilu
 V Profil → Nastavení si vyber světlý nebo tmavý vzhled. Volba se ukládá na telefonu. U online účtu můžeš změnit heslo zadáním současného a dvojím zadáním nového. Pokud už karty používáš online, spusť aktualizovaný karty.sql pro podporu American Express.
 
+## Platby fiktivním příjemcům a firmám
+
+Záložka **Příjemci** obsahuje fiktivní kontakty z Česka. Platbu firmě vytvoříš přes profilovou fotku → **Nastavení** → **Vlastní simulovaná platba**. Vyber logo, zadej název podle potřeby a potvrď částku. Platba se odečte od virtuálního zůstatku a objeví se v záložce **Platby → Historie** s označením simulace.
+
+Pro online režim po základním `supabase.sql` spusť také `simulovane-platby.sql`. V lokálním demu fungují simulované platby bez databázového nastavení.
+
 ## Soubory
 - App.js obsahuje české obrazovky a navigaci.
 - bank.mjs počítá částky v celých haléřích a provádí místní převody.

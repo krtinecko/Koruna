@@ -14,7 +14,7 @@
       "package": "cz.koruna.simulator",
       "adaptiveIcon": {
         "foregroundImage": "./assets/koruna-foreground.png",
-        "backgroundColor": "#FFE500"
+        "backgroundColor": "#141C39"
       }
     },
     "icon": "./assets/koruna-badge.png",

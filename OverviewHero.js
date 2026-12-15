@@ -1,78 +1,60 @@
-import React,{useState} from 'react';
-import {Image,Pressable,StyleSheet,Text,View} from 'react-native';
+import React from 'react';
+import {Pressable,StyleSheet,Text,View} from 'react-native';
 import {useCurrency} from './DisplayCurrency';
+import {maskedCardNumber} from './cardNumber.mjs';
+import {usePalette} from './theme';
 
-const rateFormat=new Intl.NumberFormat('cs-CZ',{minimumFractionDigits:2,maximumFractionDigits:2});
-const background=require('./assets/overview-gradient.png');
-
-function rateText(value){
-  return Number.isFinite(value)?rateFormat.format(value)+' Kč':'—';
-}
-
-export function OverviewHero({balance,onPayment}){
-  const {rates,status,refreshRates,currency,format}=useCurrency();
-  const [size,setSize]=useState(null);
-  function measure(event){
-    const {width,height}=event.nativeEvent.layout;
-    if(width>0&&height>0)setSize(previous=>
-      previous?.width===width&&previous?.height===height?previous:{width,height});
-  }
-
-  const statusLabel=status==='loading'?'Aktualizace…':status==='offline'?(rates?'Poslední uložené kurzy':'Kurzy nedostupné'):'Referenční kurzy';
-  return <View style={[s.hero,!size&&{backgroundColor:'#18191e'}]} onLayout={measure}>
-    {size&&<Image pointerEvents="none" source={background} resizeMode="stretch"
-      style={[s.background,size]} accessibilityIgnoresInvertColors/>}
-    <View style={s.content}>
-      <View style={s.rates}>
-        <View style={s.rateHeader}>
-          <Text style={s.rateTitle}>Kurzy ČNB{rates?' · '+rates.date:''}</Text>
-          <Pressable disabled={status==='loading'} onPress={refreshRates} accessibilityRole="button" accessibilityLabel="Obnovit kurzy" hitSlop={8}>
-            <Text style={s.refresh}>↻</Text>
-          </Pressable>
-        </View>
-        <View style={s.rateRow}>
-          {[['EUR','🇪🇺'],['USD','🇺🇸']].map(([code,flag])=><View style={s.rate} key={code}>
-            <Text style={s.flag} accessibilityElementsHidden>{flag}</Text>
-            <View style={{flex:1,gap:3}}>
-              <Text style={s.currency}>1 {code}</Text>
-              <Text adjustsFontSizeToFit numberOfLines={1} style={s.rateValue}>{rateText(rates?.[code])}</Text>
-            </View>
-          </View>)}
-        </View>
-        <Text style={s.rateHint}>{statusLabel}</Text>
+export function OverviewHero({balance,card,onPayment,onRecipients,onCards}){
+  const {currency,format}=useCurrency();
+  const p=usePalette();
+  return <View style={s.wrap}>
+    <Pressable onPress={onCards} accessibilityRole="button" accessibilityLabel="Otevřít virtuální karty"
+      style={({pressed})=>[s.card,pressed&&s.pressed]}>
+      <View pointerEvents="none" accessible={false} style={s.disk}/>
+      <View pointerEvents="none" accessible={false} style={s.orbit}/>
+      <View style={s.cardRow}>
+        <Text style={s.brand}>KORUNA</Text><Text style={s.badge}>VIRTUÁLNÍ</Text>
       </View>
-      <View style={s.account}>
-        <View style={s.accountHeader}><Text style={s.accountLabel}>Běžný účet</Text><Text style={s.pill}>{currency}</Text></View>
-        <Text adjustsFontSizeToFit numberOfLines={1} style={s.balance}>{format(balance)}</Text>
-        <Text style={s.accountHint}>Disponibilní virtuální zůstatek</Text>
+      <View style={s.cardRow}>
+        <View style={s.cardInfo}>
+          <Text style={s.cardTitle} numberOfLines={1}>{card?.title||'Přidat kartu'}</Text>
+          {card&&<Text style={s.cardNumber}>{maskedCardNumber(card).split(' ').slice(-2).join(' ')}</Text>}
+        </View>
+        <Text style={s.cardArrow}>↗</Text>
       </View>
-      <Pressable accessibilityRole="button" onPress={onPayment} style={({pressed})=>[s.pay,pressed&&{opacity:0.8}]}>
-        <Text style={s.payText}>↗  Nová platba</Text>
+    </Pressable>
+    <View style={s.balanceBlock}>
+      <Text style={[s.label,{color:p.muted}]}>Disponibilní zůstatek · {currency}</Text>
+      <Text adjustsFontSizeToFit numberOfLines={1} style={[s.balance,{color:p.ink}]}>{format(balance)}</Text>
+    </View>
+    <View style={s.actions}>
+      <Pressable onPress={onPayment} accessibilityRole="button" style={({pressed})=>[s.action,{backgroundColor:p.accent},pressed&&s.pressed]}>
+        <Text numberOfLines={1} adjustsFontSizeToFit style={[s.actionText,{color:p.onAccent}]}>↗  Poslat platbu</Text>
+      </Pressable>
+      <Pressable onPress={onRecipients} accessibilityRole="button" style={({pressed})=>[s.action,{backgroundColor:p.raised},pressed&&s.pressed]}>
+        <Text numberOfLines={1} adjustsFontSizeToFit style={[s.actionText,{color:p.ink}]}>◎  Příjemci</Text>
       </Pressable>
     </View>
   </View>;
 }
 
 const s=StyleSheet.create({
-  hero:{marginHorizontal:-20,marginTop:-12,overflow:'hidden',borderTopLeftRadius:22,borderTopRightRadius:22},
-  background:{position:'absolute',top:0,left:0},
-  content:{paddingHorizontal:22,paddingTop:22,paddingBottom:22,gap:21},
-  rates:{gap:9},
-  rateHeader:{flexDirection:'row',justifyContent:'space-between',alignItems:'center'},
-  rateTitle:{color:'#e5e5e1',fontSize:12,fontWeight:'700'},
-  refresh:{color:'#ffe500',fontSize:23,lineHeight:25},
-  rateRow:{flexDirection:'row',gap:10},
-  rate:{flex:1,backgroundColor:'#ffffff10',borderWidth:1,borderColor:'#ffffff24',borderRadius:14,padding:12,flexDirection:'row',alignItems:'center',gap:8},
-  flag:{fontSize:24},
-  currency:{color:'#d0d0d0',fontSize:11,fontWeight:'700'},
-  rateValue:{color:'#ffffff',fontSize:20,fontWeight:'700',fontVariant:['tabular-nums']},
-  rateHint:{color:'#c0c0bd',fontSize:11},
-  account:{gap:9},
-  accountHeader:{flexDirection:'row',justifyContent:'space-between',alignItems:'center'},
-  accountLabel:{color:'#eeeae1',fontSize:14,fontWeight:'600'},
-  pill:{backgroundColor:'#ffffff16',paddingHorizontal:10,paddingVertical:4,borderRadius:10,color:'#eeeeea',fontSize:12},
-  balance:{color:'#fff',fontSize:43,fontWeight:'800',fontVariant:['tabular-nums'],letterSpacing:-1.5},
-  accountHint:{color:'#e7e0cd',fontSize:13},
-  pay:{minHeight:51,borderRadius:15,backgroundColor:'#ffe500',justifyContent:'center',alignItems:'center',marginTop:1},
-  payText:{color:'#242421',fontSize:16,fontWeight:'800'}
+  wrap:{gap:20},
+  card:{minHeight:153,borderRadius:25,backgroundColor:'#303b89',borderColor:'#6f80c9',borderWidth:1,padding:19,justifyContent:'space-between',overflow:'hidden',gap:24},
+  disk:{position:'absolute',width:238,height:238,borderRadius:119,backgroundColor:'#536ac0',right:-63,top:-118},
+  orbit:{position:'absolute',width:225,height:225,borderRadius:113,borderWidth:27,borderColor:'#9eaff33d',right:-91,top:-76},
+  cardRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:9},
+  cardInfo:{flex:1,gap:4},
+  brand:{color:'#fff',fontSize:15,fontWeight:'900',letterSpacing:2.4},
+  badge:{color:'#fff',backgroundColor:'#1d275f',borderRadius:20,overflow:'hidden',paddingHorizontal:10,paddingVertical:5,fontSize:10,fontWeight:'800',letterSpacing:1},
+  cardTitle:{color:'#fff',fontSize:19,fontWeight:'700'},
+  cardNumber:{color:'#e4e9ff',fontSize:13,letterSpacing:1.5,fontVariant:['tabular-nums']},
+  cardArrow:{color:'#fff',backgroundColor:'#253270',borderRadius:21,overflow:'hidden',fontSize:20,textAlign:'center',width:41,lineHeight:41},
+  balanceBlock:{gap:6},
+  label:{fontSize:13,fontWeight:'600'},
+  balance:{fontSize:43,fontWeight:'700',letterSpacing:-2,fontVariant:['tabular-nums']},
+  actions:{flexDirection:'row',gap:9},
+  action:{flex:1,minHeight:50,borderRadius:17,justifyContent:'center',alignItems:'center',paddingHorizontal:9},
+  actionText:{fontSize:14,fontWeight:'800'},
+  pressed:{opacity:.76}
 });
