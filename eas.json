@@ -6,6 +6,10 @@
       "android": {
         "buildType": "apk"
       }
+    },
+    "testflight": {
+      "distribution": "store",
+      "environment": "preview"
     }
   }
 }

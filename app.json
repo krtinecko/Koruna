@@ -4,6 +4,12 @@
     "slug": "koruna-simulator",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
+    "ios": {
+      "bundleIdentifier": "cz.koruna.simulator",
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "Koruna potřebuje přístup k fotkám, abys mohl vybrat profilovou fotku."
+      }
+    },
     "android": {
       "package": "cz.koruna.simulator",
       "adaptiveIcon": {

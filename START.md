@@ -1,4 +1,4 @@
-# Koruna pro Android
+# Koruna pro Android a iPhone
 ## 1. Spusť místní demo
 1. Rozbal celý ZIP. Otevři složku, kde vidíš package.json a App.js.
 2. Na Windows nainstaluj Node.js LTS z https://nodejs.org/ včetně npm. Použij Node 22.13 nebo novější. Otevři nové okno terminálu až po instalaci.
@@ -26,6 +26,19 @@ EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_TVUJ_VEREJNY_KLIC
    Do mobilní aplikace patří pouze veřejný publishable key. Heslo databáze a tajný klíč patří správci projektu.
 5. Ukonči Expo v terminálu přes Ctrl+C a spusť npx expo start --clear. Po otevření uvidíš ONLINE SIMULÁTOR. Vytvoř dva různé účty s přezdívkami a vlastními testovacími hesly. Na jednom telefonu se mezi nimi můžeš odhlásit a přihlásit. Na druhém můžeš otevřít stejný projekt.
 6. Každý nový účet dostane 10 000 virtuálních Kč. Převod zadej pomocí přezdívky příjemce. Pro aktualizaci na druhém telefonu stáhni přehled prstem dolů.
+
+## 3. Zpřístupni Korunu na iPhonu přes TestFlight
+
+Pro první sestavení potřebuješ přístup k projektu v Expo a k týmu s aktivním členstvím v Apple Developer Programu. Sestavení běží v Expo cloudu a můžeš ho spustit z Windows.
+
+1. V nastavení projektu na Expo ověř, že prostředí `preview` obsahuje `EXPO_PUBLIC_SUPABASE_URL` a `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` pro stejný Supabase projekt jako Android APK. Soubor `.env` nech lokálně.
+2. Přihlas se do Expo přes `npx eas-cli@latest login` a spusť sestavení a odeslání do App Store Connect.
+
+   ```sh
+   npx eas-cli@latest build --platform ios --profile testflight --auto-submit
+   ```
+
+3. V App Store Connect přidej sestavení do externí skupiny v TestFlight. První sestavení pro skupinu musí projít kontrolou Apple. Po schválení můžeš kamarády pozvat e-mailem nebo odkazem a oni si Korunu nainstalují v TestFlight.
 
 ## Více karet a úprava zůstatku
 V online projektu po základním supabase.sql spusť v SQL Editoru také zustatek.sql a karty.sql, každý jako samostatný dotaz. Pokud už účet používáš a ruční zůstatek funguje, stačí pro přidávání karet spustit karty.sql. V místním demu přeskoč nastavení databáze.
