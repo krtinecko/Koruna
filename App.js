@@ -12,7 +12,7 @@ import {Cards,accountCards} from './Cards';
 import {MerchantPayments,RecipientMark,Recipients} from './RecipientDirectory';
 import {demoDestination,normalizedText,readDemoDestination} from './demoPayments.mjs';
 import React,{useEffect,useRef,useState} from 'react';
-import {AccessibilityInfo,useWindowDimensions,Animated,ActivityIndicator,Alert,AppState,BackHandler,Image,Keyboard,Pressable,RefreshControl,ScrollView,StatusBar,StyleSheet,Text,TextInput,View} from 'react-native';
+import {AccessibilityInfo,useWindowDimensions,Animated,ActivityIndicator,Alert,AppState,BackHandler,Image,Keyboard,Pressable,RefreshControl,ScrollView,Share,StatusBar,StyleSheet,Text,TextInput,View} from 'react-native';
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
 import Storage from 'expo-sqlite/kv-store';
 import {randomUUID} from 'expo-crypto';
@@ -20,7 +20,8 @@ import {cents,initialDemo,money,transfer,simulatePayment,setDemoBalance} from '.
 import {cloud,result,wallet} from './cloud';
 
 const tabs=[['Přehled','⌂'],['Příjemci','◎'],['Platby','⇄']];
-const parents={Profil:'Přehled',Nastavení:'Profil','Vlastní platba':'Nastavení',Karty:'Přehled',Spoření:'Přehled',Půjčka:'Přehled',Analytika:'Platby'};
+const tabGlow=require('./assets/tab-glow.png');
+const parents={Profil:'Přehled',Nastavení:'Profil','Vlastní platba':'Nastavení','Přijmout platbu':'Přehled',Karty:'Přehled',Spoření:'Přehled',Půjčka:'Přehled',Analytika:'Platby'};
 const localKey='koruna.demo.v1';
 function Label({children,style}) {const s=useStyles();return <Text style={[s.label,style]}>{children}</Text>}
 function Button({title,onPress,light=false,disabled=false}) {
@@ -463,13 +464,20 @@ function Bank({dark,setMode}){
     {page!=='Přehled'&&<Text style={s.title}>{page}</Text>}
     {page==='Přehled'&&<>
       <OverviewHero balance={account.balance} card={accountCards(account)[0]} onPayment={()=>openPayment()}
-        onRecipients={()=>go('Příjemci')} onCards={()=>go('Karty')}/>
+        onReceive={()=>go('Přijmout platbu')} onCards={()=>go('Karty')}/>
       <Pressable accessibilityRole="button" onPress={()=>go('Analytika')} style={s.cardLink}>
         <View><Label>Výdaje tento měsíc</Label><Text style={s.h2}>{format(spending)}</Text></View><Text style={s.link}>Analytika ›</Text>
       </Pressable>
       <Rows rows={rows.slice(0,4)} name={name} title="Poslední pohyby" onAll={showHistory}/>
       <View style={s.quickLinks}>{action('Spoření',()=>go('Spoření'),true)}{action('Půjčka',()=>go('Půjčka'),true)}</View>
     </>}
+    {page==='Přijmout platbu'&&<View style={s.panel}>
+      <View style={s.identity}><Avatar account={account}/><View style={{flex:1}}>
+        <Label>Tvoje přezdívka v Koruně</Label><Text selectable style={s.h2}>@{name}</Text>
+      </View></View>
+      <Label>{cloud?'Odesílatel ji zadá v Koruně jako příjemce virtuální platby.':'V místním demu použij tuto přezdívku při převodu z jiného demo účtu na tomto zařízení.'}</Label>
+      {cloud&&action('Sdílet přezdívku',()=>run(()=>Share.share({message:`Moje přezdívka pro virtuální platbu v Koruně je @${name}.`})))}
+    </View>}
     {page==='Spoření'&&<Savings key={name} account={account} action={action} run={run} busy={busy} error={error} clearError={()=>setError('')} apply={async({mode,pocket,title,units,token})=>{
       const create=mode==='create',deposit=mode==='deposit';
       if(cloud){
@@ -600,6 +608,7 @@ function Bank({dark,setMode}){
     {paymentReview&&<TransferReview payment={paymentReview} busy={busy} error={error} onConfirm={confirmTransfer} onClose={closeTransfer}/>}
     {inPager&&<View style={s.nav}>{tabs.map(([title,icon])=><Pressable key={title} disabled={busy} accessibilityRole="tab"
       accessibilityLabel={title} accessibilityState={{selected:tab===title}} onPress={()=>go(title)} style={[s.navItem,tab===title&&s.active]}>
+      {tab===title&&<Image source={tabGlow} resizeMode="stretch" fadeDuration={0} pointerEvents="none" accessible={false} style={s.tabGlow}/>}
       <Text style={[s.icon,tab===title&&s.activeCaption]}>{icon}</Text><Text style={[s.caption,tab===title&&s.activeCaption]}>{title}</Text>
     </Pressable>)}</View>}
   </SafeAreaView>
@@ -661,10 +670,11 @@ const lightStyles=StyleSheet.create({
   segmentItem:{flex:1,minHeight:42,alignItems:'center',justifyContent:'center',borderRadius:13,paddingHorizontal:5},
   segmentSelected:{backgroundColor:'#3c428c'},segmentOn:{color:'#fff',fontWeight:'800'},segmentOff:{color:'#465174',fontWeight:'700'},
   back:{minHeight:42,minWidth:74,paddingHorizontal:12,borderRadius:14,justifyContent:'center',backgroundColor:'#e5e9f8'},
-  nav:{alignSelf:'center',flexDirection:'row',width:'90%',maxWidth:380,marginTop:4,marginBottom:6,padding:5,gap:4,backgroundColor:'#171e39',borderRadius:22,borderWidth:1,borderColor:'#39466c'},
-  navItem:{flex:1,minHeight:43,alignItems:'center',justifyContent:'center',flexDirection:'row',gap:5,borderRadius:16},
+  nav:{alignSelf:'center',flexDirection:'row',width:'90%',maxWidth:380,marginTop:4,marginBottom:6,padding:5,gap:4,backgroundColor:'#111a35',borderRadius:24,borderWidth:1,borderColor:'#3c4b73'},
+  navItem:{flex:1,minHeight:43,alignItems:'center',justifyContent:'center',flexDirection:'row',gap:5,borderRadius:18,borderWidth:1,borderColor:'transparent'},
   icon:{fontSize:19,lineHeight:21,color:'#bbc6e5',fontWeight:'700'},caption:{fontSize:11,fontWeight:'700',color:'#bbc6e5'},
-  active:{backgroundColor:'#ced2ff'},activeCaption:{color:'#23294e'}
+  active:{backgroundColor:'#263f7c',borderColor:'#90b9ff',boxShadow:'0px 0px 14px #4e8dff8c'},activeCaption:{color:'#fff'},
+  tabGlow:{position:'absolute',width:'118%',height:63,alignSelf:'center'}
 });
 
 const nightSurface='#141c32',nightInk='#f6f7ff',nightMuted='#aebad6';
