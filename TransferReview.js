@@ -1,5 +1,5 @@
 import React,{useEffect,useRef} from 'react';
-import {AccessibilityInfo,ActivityIndicator,Animated,Modal,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
+import {AccessibilityInfo,ActivityIndicator,Animated,Modal,Platform,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {KorunaLogo} from './Brand';
 import {money} from './bank.mjs';
@@ -91,7 +91,7 @@ function ReviewScreen({completed,title,caption,amount,subtitle,symbol,recipient,
     AccessibilityInfo.isReduceMotionEnabled().then(reduced=>{
       if(!active)return;
       if(reduced){motion.setValue(1);return;}
-      Animated.timing(motion,{toValue:1,duration:620,useNativeDriver:true}).start();
+      Animated.timing(motion,{toValue:1,duration:620,useNativeDriver:Platform.OS!=='web'}).start();
     }).catch(()=>{if(active)motion.setValue(1);});
     return ()=>{active=false;motion.stopAnimation();};
   },[completed,motion]);

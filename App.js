@@ -13,9 +13,9 @@ import {Cards,accountCards} from './Cards';
 import {MerchantPayments,RecipientMark,Recipients} from './RecipientDirectory';
 import {demoDestination,normalizedText,readDemoDestination} from './demoPayments.mjs';
 import React,{useEffect,useRef,useState} from 'react';
-import {AccessibilityInfo,useWindowDimensions,Animated,ActivityIndicator,AppState,BackHandler,Image,Keyboard,Pressable,RefreshControl,ScrollView,Share,StatusBar,StyleSheet,Text,TextInput,View} from 'react-native';
+import {AccessibilityInfo,useWindowDimensions,Animated,ActivityIndicator,AppState,BackHandler,Image,Keyboard,Platform,Pressable,RefreshControl,ScrollView,Share,StatusBar,StyleSheet,Text,TextInput,View} from 'react-native';
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
-import Storage from 'expo-sqlite/kv-store';
+import Storage from './storage';
 import {randomUUID} from 'expo-crypto';
 import {cents,initialDemo,money,transfer,simulatePayment,setDemoBalance} from './bank.mjs';
 import {cloud,result,wallet} from './cloud';
@@ -24,6 +24,20 @@ const tabs=[['Přehled','⌂'],['Příjemci','◎'],['Platby','⇄']];
 const tabGlow=require('./assets/tab-glow.png');
 const parents={Profil:'Přehled',Nastavení:'Profil','Vlastní platba':'Nastavení','Přijmout platbu':'Přehled',Karty:'Přehled',Spoření:'Přehled',Půjčka:'Přehled',Analytika:'Platby'};
 const localKey='koruna.demo.v1';
+const isWeb=Platform.OS==='web';
+
+async function shareNickname(name){
+  if(isWeb&&!globalThis.navigator?.share){
+    if(!globalThis.navigator?.clipboard)throw Error('Přezdívku můžeš označit a zkopírovat ručně.');
+    await globalThis.navigator.clipboard.writeText('@'+name);
+    return 'copied';
+  }
+  try{
+    await Share.share({message:`Moje přezdívka pro virtuální platbu v Koruně je @${name}.`});
+  }catch(error){
+    if(error.name!=='AbortError')throw error;
+  }
+}
 function Label({children,style}) {const s=useStyles();return <Text style={[s.label,style]}>{children}</Text>}
 function Button({title,onPress,light=false,disabled=false}) {
   const s=useStyles();
@@ -297,7 +311,7 @@ function Analytics({rows,name,action}){
 function Launch({onDone}){
   const intro=useRef(new Animated.Value(0)).current;
   useEffect(()=>{
-    const animation=Animated.timing(intro,{toValue:1,duration:450,useNativeDriver:true});
+    const animation=Animated.timing(intro,{toValue:1,duration:450,useNativeDriver:!isWeb});
     animation.start(({finished})=>{if(finished)onDone(true)});
     return ()=>animation.stop();
   },[intro,onDone]);
@@ -314,6 +328,7 @@ function Bank({dark,setMode}){
   const [data,setData]=useState(null),[name,setName]=useState('alex'),[tab,setTab]=useState('Přehled');
   const [busy,setBusy]=useState(false),[ready,setReady]=useState(false),[error,setError]=useState('');
   const [target,setTarget]=useState(''),[amount,setAmount]=useState(''),[query,setQuery]=useState('');
+  const [nicknameCopied,setNicknameCopied]=useState(false);
   const [recipient,setRecipient]=useState(null),[paymentSection,setPaymentSection]=useState('new');
   const [paymentReview,setPaymentReview]=useState(null);
   const [login,setLogin]=useState(''),[password,setPassword]=useState(''),[register,setRegister]=useState(false);
@@ -343,7 +358,8 @@ function Bank({dark,setMode}){
   const [measuredWidth,setMeasuredWidth]=useState(0);
   const width=measuredWidth||windowWidth;
   const index=tabs.findIndex(([title])=>title===tab);
-  const inPager=Boolean(account&&ready&&index>=0);
+  const isMainTab=Boolean(account&&ready&&index>=0);
+  const inPager=isMainTab&&!isWeb;
   const selectedIndex=useRef(0);
   selectedIndex.current=Math.max(0,index);
   const reduceMotion=useRef(false);
@@ -352,10 +368,10 @@ function Bank({dark,setMode}){
     let mounted=true;
     AccessibilityInfo.isReduceMotionEnabled().then(value=>{if(mounted)reduceMotion.current=value}).catch(()=>{});
     const sub=AccessibilityInfo.addEventListener('reduceMotionChanged',value=>{reduceMotion.current=value});
-    return ()=>{mounted=false;sub.remove()};
+    return ()=>{mounted=false;sub?.remove()};
   },[]);
   useEffect(()=>{
-    const fade=Animated.timing(headerGlow,{toValue:tab==='Přehled'?1:0,duration:reduceMotion.current?0:230,useNativeDriver:true});
+    const fade=Animated.timing(headerGlow,{toValue:tab==='Přehled'?1:0,duration:reduceMotion.current?0:230,useNativeDriver:!isWeb});
     fade.start();
     return ()=>fade.stop();
   },[tab,headerGlow]);
@@ -365,7 +381,7 @@ function Bank({dark,setMode}){
     if(inPager&&target>=0){
       pager.current?.scrollTo({x:target*width,animated:!reduceMotion.current});
     }
-    setEditing(false);setError('');setTab(next);
+    setEditing(false);setError('');setNicknameCopied(false);setTab(next);
   }
   function openPayment(selected=null,nickname=''){
     setRecipient(selected);setTarget(nickname);setAmount('');setPaymentSection('new');go('Platby');
@@ -373,7 +389,7 @@ function Bank({dark,setMode}){
   function showHistory(){setPaymentSection('history');go('Platby');}
   useEffect(()=>{
     const parent=parents[tab];
-    if(!parent)return;
+    if(!parent||isWeb)return;
     const subscription=BackHandler.addEventListener('hardwareBackPress',()=>{
       if(!lock.current)go(parent);
       return true;
@@ -479,7 +495,7 @@ function Bank({dark,setMode}){
     const searchable=[row.from,row.to,movementLabel(incoming?row.from:row.to,incoming),money(row.amount),format(row.amount)];
     return searchable.some(value=>normalizedText(value).replace(/\s/g,'').includes(historyQuery));
   });
-  function renderPage(page){return (<ScrollView key={page} nestedScrollEnabled keyboardShouldPersistTaps="handled" contentContainerStyle={[s.body,!account&&{flexGrow:1,justifyContent:'center',paddingHorizontal:28}]} refreshControl={account?<RefreshControl refreshing={busy} onRefresh={()=>run(refresh)}/>:undefined}>
+  function renderPage(page){return (<ScrollView key={page} nestedScrollEnabled keyboardShouldPersistTaps="handled" contentContainerStyle={[s.body,!account&&{flexGrow:1,justifyContent:'center',paddingHorizontal:28}]} refreshControl={account&&!isWeb?<RefreshControl refreshing={busy} onRefresh={()=>run(refresh)}/>:undefined}>
     {!!error&&<Text accessibilityRole="alert" style={s.error}>{error}</Text>}
     {!ready?(busy?<ActivityIndicator/>:action('Zkusit znovu',()=>run(start))):!account?<><View style={{flexDirection:'row',alignItems:'center',justifyContent:'center',paddingVertical:36,gap:12}}><KorunaLogo size={48}/><Text style={s.title}>Koruna</Text></View>
       <View style={{gap:14}}><Text style={s.h2}>{register?'Vytvořit účet':'Přihlášení'}</Text>
@@ -503,7 +519,10 @@ function Bank({dark,setMode}){
         <Label>Tvoje přezdívka v Koruně</Label><Text selectable style={s.h2}>@{name}</Text>
       </View></View>
       <Label>{cloud?'Odesílatel ji zadá v Koruně jako příjemce virtuální platby.':'V místním demu použij tuto přezdívku při převodu z jiného demo účtu na tomto zařízení.'}</Label>
-      {cloud&&action('Sdílet přezdívku',()=>run(()=>Share.share({message:`Moje přezdívka pro virtuální platbu v Koruně je @${name}.`})))}
+      {cloud&&action(isWeb&&!globalThis.navigator?.share?'Zkopírovat přezdívku':'Sdílet přezdívku',()=>run(async()=>{
+        setNicknameCopied(await shareNickname(name)==='copied');
+      }))}
+      {nicknameCopied&&<Label>Přezdívka zkopírována.</Label>}
     </View>}
     {page==='Spoření'&&<Savings key={name} account={account} action={action} run={run} busy={busy} error={error} clearError={()=>setError('')} apply={async({mode,pocket,title,units,token})=>{
       const create=mode==='create',deposit=mode==='deposit';
@@ -614,17 +633,22 @@ function Bank({dark,setMode}){
     {page==='Nastavení'&&<Settings dark={dark} setMode={setMode} action={action} run={run} name={name} go={go} balanceControls={<>{!editing&&action('Upravit zůstatek',editBalance,true)}{balanceForm}</>}/>}
     </>}</ScrollView>)}
   if(!introDone)return <Launch onDone={setIntroDone}/>;
-  return <View style={s.page}>
+  return <View style={[s.page,isWeb&&s.webPage]}>
     {account&&<Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill,{opacity:headerGlow}]}>
       <ScreenGlow variant="header"/>
     </Animated.View>}
     <SafeAreaView style={{flex:1}}><StatusBar barStyle={dark?'light-content':'dark-content'}/>{account&&<View style={s.header}>
-    {inPager?<Pressable accessibilityLabel="Otevřít profil a nastavení" accessibilityRole="button" onPress={()=>go('Profil')}
+    {isMainTab?<Pressable accessibilityLabel="Otevřít profil a nastavení" accessibilityRole="button" onPress={()=>go('Profil')}
       style={[s.identity,{flex:1,minWidth:0}]}><Avatar account={account}/><View style={{flex:1}}>
         <Label style={dark&&tab==='Přehled'&&s.headerGlowLabel}>Koruna</Label><Text numberOfLines={1} style={s.h2}>@{name}</Text></View></Pressable>
     :<Pressable accessibilityRole="button" onPress={()=>go(parents[tab]||'Přehled')} style={s.back}>
       <Text style={s.segmentOff}>‹  Zpět</Text></Pressable>}
-    <Text style={s.tag}>{cloud?'SIMULÁTOR':'MÍSTNÍ DEMO'}</Text>
+    <View style={s.headerTools}>
+      {isWeb&&cloud&&isMainTab&&<Pressable accessibilityRole="button" accessibilityLabel="Obnovit zůstatek" disabled={busy} hitSlop={8} onPress={()=>run(refresh)}>
+        <Text style={s.tag}>↻</Text>
+      </Pressable>}
+      <Text style={s.tag}>{cloud?'SIMULÁTOR':'MÍSTNÍ DEMO'}</Text>
+    </View>
   </View>}
     {inPager?<View style={{flex:1}} onLayout={e=>{const w=e.nativeEvent.layout.width;if(w>0)setMeasuredWidth(w)}}>
       <Animated.ScrollView ref={pager} horizontal pagingEnabled disableIntervalMomentum directionalLockEnabled
@@ -637,7 +661,7 @@ function Bank({dark,setMode}){
       </Animated.ScrollView>
     </View>:renderPage(tab)}
     {paymentReview&&<TransferReview payment={paymentReview} busy={busy} error={error} onConfirm={confirmTransfer} onClose={closeTransfer}/>}
-    {inPager&&<View style={s.nav}>{tabs.map(([title,icon])=><Pressable key={title} disabled={busy} accessibilityRole="tab"
+    {isMainTab&&<View style={s.nav}>{tabs.map(([title,icon])=><Pressable key={title} disabled={busy} accessibilityRole="tab"
       accessibilityLabel={title} accessibilityState={{selected:tab===title}} onPress={()=>go(title)} style={[s.navItem,tab===title&&s.active]}>
       {tab===title&&<Image source={tabGlow} resizeMode="stretch" fadeDuration={0} pointerEvents="none" accessible={false} style={s.tabGlow}/>}
       <Text style={[s.icon,tab===title&&s.activeCaption]}>{icon}</Text><Text style={[s.caption,tab===title&&s.activeCaption]}>{title}</Text>
@@ -669,7 +693,9 @@ export default function App(){
 }
 const lightStyles=StyleSheet.create({
   page:{flex:1,backgroundColor:'#edf0fa'},
+  webPage:{width:'100%',maxWidth:570,alignSelf:'center',minHeight:0},
   header:{paddingHorizontal:20,paddingVertical:10,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:12},
+  headerTools:{flexDirection:'row',alignItems:'center',gap:8},
   headerGlowLabel:{color:'#dce8ff'},
   identity:{flexDirection:'row',alignItems:'center',gap:10},
   tag:{fontSize:10,letterSpacing:1,fontWeight:'800',backgroundColor:'#e0e5f8',color:'#3c4975',padding:9,borderRadius:11},

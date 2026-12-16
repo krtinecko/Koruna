@@ -1,5 +1,7 @@
 const cnbUrl='https://www.cnb.cz/cs/financni-trhy/devizovy-trh/kurzy-devizoveho-trhu/kurzy-devizoveho-trhu/denni_kurz.txt';
 
+const cnbWebUrl='https://api.frankfurter.dev/v2/rates?providers=CNB&base=CZK&quotes=EUR,USD';
+
 export const currencies=['CZK','EUR','USD'];
 const currencyFormats=Object.fromEntries(currencies.map(currency=>[
   currency,new Intl.NumberFormat('cs-CZ',{style:'currency',currency})
@@ -34,12 +36,24 @@ export function parseCnbRates(text){
   return rates;
 }
 
-export async function fetchCnbRates(){
+function parseCnbWebRates(rows){
+  if(!Array.isArray(rows))throw Error('Kurzy ČNB se nepodařilo načíst.');
+  const euro=rows.find(row=>row.base==='CZK'&&row.quote==='EUR');
+  const dollar=rows.find(row=>row.base==='CZK'&&row.quote==='USD');
+  const match=typeof euro?.date==='string'&&/^(\d{4})-(\d{2})-(\d{2})$/.exec(euro.date);
+  if(!match||dollar?.date!==euro.date)throw Error('Kurzy ČNB se nepodařilo načíst.');
+  const [,year,month,day]=match;
+  const rates={date:`${day}.${month}.${year}`,EUR:1/euro.rate,USD:1/dollar.rate};
+  if(!validRates(rates))throw Error('Kurzy ČNB se nepodařilo načíst.');
+  return rates;
+}
+
+export async function fetchCnbRates(web=false){
   const controller=new AbortController();
   const timeout=setTimeout(()=>controller.abort(),8000);
   try{
-    const response=await fetch(cnbUrl,{signal:controller.signal});
+    const response=await fetch(web?cnbWebUrl:cnbUrl,{signal:controller.signal});
     if(!response.ok)throw Error('Kurzy ČNB jsou nedostupné.');
-    return parseCnbRates(await response.text());
+    return web?parseCnbWebRates(await response.json()):parseCnbRates(await response.text());
   }finally{clearTimeout(timeout)}
 }

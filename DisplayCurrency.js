@@ -1,6 +1,6 @@
 import React,{createContext,useContext,useEffect,useRef,useState} from 'react';
-import {AppState} from 'react-native';
-import Storage from 'expo-sqlite/kv-store';
+import {AppState,Platform} from 'react-native';
+import Storage from './storage';
 import {availableCurrency,displayMoney,fetchCnbRates,validRates} from './exchangeRates.mjs';
 
 const rateCacheKey='koruna.cnb-rates.v1';
@@ -15,7 +15,7 @@ export function CurrencyProvider({preference,setPreference,children}){
     const id=++requestId.current;
     setStatus('loading');
     try{
-      const next=await fetchCnbRates();
+      const next=await fetchCnbRates(Platform.OS==='web');
       if(requestId.current!==id)return;
       setRates(next);
       setStatus('ready');
