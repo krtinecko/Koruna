@@ -5,7 +5,6 @@ import {useCurrency} from './DisplayCurrency';
 import {maskedCardNumber} from './cardNumber.mjs';
 import {useDark,usePalette} from './theme';
 
-const ambient=require('./assets/card-ambient.png');
 const finish=require('./assets/card-finish.png');
 const cardWidth=139;
 const cardHeight=211;
@@ -28,10 +27,7 @@ function PaymentAction({title,onPress,backgroundColor,color,down=false}){
 }
 
 function CardPreview({card,onCards}){
-  const dark=useDark();
   return <View style={s.stage}>
-    <Image source={ambient} fadeDuration={0} accessible={false} resizeMode="stretch" pointerEvents="none"
-      style={[s.ambient,!dark&&s.lightAmbient]}/>
     <Pressable onPress={onCards} accessibilityRole="button" accessibilityLabel={card?'Otevřít virtuální karty':'Přidat virtuální kartu'}
       style={({pressed})=>[s.card,pressed&&s.cardPressed]}>
       <View style={s.cardEdge}/>
@@ -77,8 +73,6 @@ export function OverviewHero({balance,card,onPayment,onReceive,onCards}){
 const s=StyleSheet.create({
   wrap:{gap:15},
   stage:{height:240,alignItems:'center',justifyContent:'center',position:'relative'},
-  ambient:{position:'absolute',top:0,width:'110%',height:263,opacity:.66},
-  lightAmbient:{opacity:.43},
   card:{width:cardWidth,height:cardHeight,borderRadius:14,transform:[{perspective:670},{rotateY:'-19deg'},{rotateX:'3deg'},{rotateZ:'-3deg'}],
     backgroundColor:'#111726',boxShadow:'-4px 10px 24px #020510aa, 0px 1px 14px #76a3df54'},
   cardPressed:{opacity:.88,transform:[{perspective:670},{rotateY:'-12deg'},{rotateX:'2deg'},{rotateZ:'-2deg'},{scale:.985}]},

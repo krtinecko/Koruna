@@ -1,5 +1,6 @@
 import {OverviewHero} from './OverviewHero';
-import {TransferReview,SavingsReview} from './TransferReview';
+import {ScreenGlow} from './ScreenGlow';
+import {TransferReview,SavingsReview,SavingsMoveReview,LoanReview,PasswordChangedReview} from './TransferReview';
 import {CurrencyProvider,useCurrency} from './DisplayCurrency';
 import {currencies} from './exchangeRates.mjs';
 import * as ImagePicker from 'expo-image-picker';
@@ -12,7 +13,7 @@ import {Cards,accountCards} from './Cards';
 import {MerchantPayments,RecipientMark,Recipients} from './RecipientDirectory';
 import {demoDestination,normalizedText,readDemoDestination} from './demoPayments.mjs';
 import React,{useEffect,useRef,useState} from 'react';
-import {AccessibilityInfo,useWindowDimensions,Animated,ActivityIndicator,Alert,AppState,BackHandler,Image,Keyboard,Pressable,RefreshControl,ScrollView,Share,StatusBar,StyleSheet,Text,TextInput,View} from 'react-native';
+import {AccessibilityInfo,useWindowDimensions,Animated,ActivityIndicator,AppState,BackHandler,Image,Keyboard,Pressable,RefreshControl,ScrollView,Share,StatusBar,StyleSheet,Text,TextInput,View} from 'react-native';
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
 import Storage from 'expo-sqlite/kv-store';
 import {randomUUID} from 'expo-crypto';
@@ -62,6 +63,7 @@ function Settings({dark,setMode,action,run,name,go,balanceControls}){
   const s=useStyles();
   const {preference,setPreference,currency,rates,status,refreshRates}=useCurrency();
   const [old,setOld]=useState(''),[next,setNext]=useState(''),[again,setAgain]=useState('');
+  const [passwordChanged,setPasswordChanged]=useState(false);
   async function changePassword(){
     if(!old)throw Error('Zadej současné heslo.');
     if(next.length<8)throw Error('Nové heslo musí mít alespoň 8 znaků.');
@@ -70,7 +72,7 @@ function Settings({dark,setMode,action,run,name,go,balanceControls}){
     await result(cloud.auth.signInWithPassword({email:name+'@koruna.example',password:old}));
     await result(cloud.auth.updateUser({password:next,current_password:old}));
     setOld('');setNext('');setAgain('');
-    Alert.alert('Heslo změněno','Příště se přihlas novým heslem.');
+    setPasswordChanged(true);
   }
   return <><View style={s.panel}><Text style={s.h2}>Vlastní simulovaná platba</Text>
       <Label>Pošli virtuální peníze fiktivnímu příjemci s názvem a logem, které si vybereš.</Label>
@@ -97,7 +99,8 @@ function Settings({dark,setMode,action,run,name,go,balanceControls}){
       <Field label="Nové heslo" secureTextEntry value={next} onChangeText={setNext}/>
       <Field label="Zopakuj nové heslo" secureTextEntry value={again} onChangeText={setAgain}/>
       {action('Uložit nové heslo',()=>run(changePassword))}
-    </View>:<Label>Heslo můžeš změnit u online účtu.</Label>}</>;
+    </View>:<Label>Heslo můžeš změnit u online účtu.</Label>}
+    {passwordChanged&&<PasswordChangedReview onClose={()=>setPasswordChanged(false)}/>}</>;
 }
 const avatars={initials:['Iniciály',null,'#c4c6ff'],fox:['Liška','🦊','#ffcf9c'],panda:['Panda','🐼','#c9decb'],cat:['Kočka','🐱','#ead1ee'],owl:['Sova','🦉','#c2dcec'],bear:['Medvěd','🐻','#e5cdab']};
 function Avatar({account}){
@@ -140,10 +143,11 @@ function Schedule({rows,original=false}){
   return <View style={{gap:8}}>{rows.map((r,i)=><View key={i} style={s.lineItem}>
     <Label>{r.date}</Label><Text style={s.bold}>{r.remaining?(original?money(r.remaining):format(r.remaining)):'Splaceno ✓'}</Text></View>)}</View>;
 }
-function Loan({account,action,run,apply,lastBorrow}){
+function Loan({account,action,run,apply,lastBorrow,busy,error,clearError}){
   const s=useStyles(),debt=account.debt||0;
   const {format}=useCurrency();
   const [mode,setMode]=useState(null),[amount,setAmount]=useState('');
+  const [loanReview,setLoanReview]=useState(null);
   const pending=useRef(null);
   const [months,setMonths]=useState(3),[expanded,setExpanded]=useState(false);
   const plan=debt&&account.loan_plan?.id===lastBorrow?account.loan_plan:null;
@@ -162,12 +166,20 @@ function Loan({account,action,run,apply,lastBorrow}){
     if(borrow&&units<months)throw Error('Částka musí pokrýt alespoň jeden haléř na každou splátku.');
     const key=mode+'-'+units+'-'+months;
     if(pending.current?.key!==key)pending.current={key,token:randomUUID()};
-    const token=pending.current.token;
-    Alert.alert(borrow?'Potvrdit virtuální půjčku?':'Potvrdit splátku?',
-      (borrow?'Na účet dostaneš ':'Z běžného účtu se odečte ')+money(units)+'. Zbývající dluh bude '+money(borrow?units:debt-units)+'.'+(borrow?' Počet měsíčních splátek: '+months+'. První splátka '+money(preview[0].amount)+' dne '+preview[0].date+'.':''),
-      [{text:'Zpět',style:'cancel'},{text:'Potvrdit',onPress:()=>run(async()=>{
-        await apply(units,borrow,token,months);setMode(null);setAmount('');pending.current=null;
-      })}]);
+    setLoanReview({borrow,units,token:pending.current.token,months,first:preview[0],remaining:borrow?units:debt-units,completed:false});
+  }
+  function confirm(){
+    if(!loanReview||busy||loanReview.completed)return;
+    return run(async()=>{
+      const {units,borrow,token,months}=loanReview;
+      await apply(units,borrow,token,months);
+      setMode(null);setAmount('');pending.current=null;
+      setLoanReview({...loanReview,completed:true});
+    });
+  }
+  function dismissReview(){
+    if(busy)return;
+    setLoanReview(null);clearError();
   }
   return <View style={s.panel}><Text style={s.h2}>Virtuální půjčka</Text><Label>{debt?'Zbývá splatit':'Bez úroků a poplatků · splácení kdykoliv'}</Label>
     {debt>0&&<><Text style={s.h2}>{format(debt)}</Text></>}
@@ -175,7 +187,9 @@ function Loan({account,action,run,apply,lastBorrow}){
     {mode==='borrow'&&<><Label>Doba splácení</Label><View style={s.tools}>{[3,6,12].map(m=><View key={m}>{action(m+' měs.',()=>setMonths(m),m!==months)}</View>)}</View></>}
     {mode?<><AmountPad label={mode==='borrow'?'Výše půjčky':'Výše splátky'} value={amount} onChangeText={setAmount}/>
       {mode==='borrow'&&preview.length>0&&<><Label>Bez úroku · první splátka {money(preview[0].amount)} dne {preview[0].date}</Label>{action(expanded?'Skrýt rozpis':'Ukázat všechny splátky',()=>setExpanded(!expanded),true)}{expanded&&<Schedule rows={preview} original/>}</>}
-      <View style={s.tools}>{action('Zkontrolovat',()=>run(review))}{action('Zrušit',()=>setMode(null),true)}</View></>:action(debt?'Splatit část nebo vše':'Zadat výši půjčky',open,true)}</View>;
+      <View style={s.tools}>{action('Zkontrolovat',()=>run(review))}{action('Zrušit',()=>setMode(null),true)}</View></>:action(debt?'Splatit část nebo vše':'Zadat výši půjčky',open,true)}
+    {loanReview&&<LoanReview review={loanReview} busy={busy} error={error} onConfirm={confirm} onClose={dismissReview}/>}
+  </View>;
 }
 function Savings({account,action,run,apply,busy,error,clearError}){
   const s=useStyles();
@@ -189,17 +203,18 @@ function Savings({account,action,run,apply,busy,error,clearError}){
   }
   function closePocket(pocket){
     clearError();
-    setReview({pocket,token:randomUUID(),completed:false});
+    setReview({mode:'delete',pocket,token:randomUUID(),completed:false});
   }
   function dismissReview(){
     if(busy)return;
     setReview(null);clearError();
   }
-  function confirmClose(){
+  function confirmChange(){
     if(!review||review.completed||busy)return;
     return run(async()=>{
-      await apply({mode:'delete',pocket:review.pocket.id,token:review.token});
-      if(form?.pocket?.id===review.pocket.id){setForm(null);setInput('');pending.current=null}
+      const {mode,pocket,units,title,token}=review;
+      await apply({mode,pocket:pocket.id,units,title,token});
+      if(form?.pocket?.id===pocket.id){setForm(null);setInput('');pending.current=null}
       setReview({...review,completed:true});
     });
   }
@@ -210,6 +225,10 @@ function Savings({account,action,run,apply,busy,error,clearError}){
     const units=create?0:cents(input);
     const key=JSON.stringify([form.mode,form.pocket?.id,title,units]);
     if(pending.current?.key!==key)pending.current={key,id:randomUUID()};
+    if(!create){
+      setReview({mode:form.mode,pocket:form.pocket,title,units,token:pending.current.id,completed:false});
+      return;
+    }
     await apply({mode:form.mode,pocket:form.pocket?.id||pending.current.id,title,units,token:pending.current.id});
     setForm(null);setInput('');pending.current=null;
   }
@@ -221,8 +240,10 @@ function Savings({account,action,run,apply,busy,error,clearError}){
       {form.mode==='create'?<Field label="Název spoření" maxLength={32} placeholder="Např. Na nový počítač" value={input} onChangeText={setInput}/>:<>
       <Label>{form.mode==='deposit'?'Z běžného účtu na spoření':'Ze spoření na běžný účet'}</Label>
       <AmountPad label="Částka v Kč" value={input} onChangeText={setInput}/></>}
-      <View style={s.tools}>{action(form.mode==='create'?'Založit účet':'Potvrdit převod',()=>run(submit))}{action('Zrušit',()=>setForm(null),true)}</View></View>}
-    {review&&<SavingsReview review={review} format={format} busy={busy} error={error} onConfirm={confirmClose} onClose={dismissReview}/>}</>;
+      <View style={s.tools}>{action(form.mode==='create'?'Založit účet':'Zkontrolovat převod',()=>run(submit))}{action('Zrušit',()=>setForm(null),true)}</View></View>}
+    {review&&(review.mode==='delete'
+      ?<SavingsReview review={review} format={format} busy={busy} error={error} onConfirm={confirmChange} onClose={dismissReview}/>
+      :<SavingsMoveReview review={review} busy={busy} error={error} onConfirm={confirmChange} onClose={dismissReview}/>)}</>;
 }
 function summarize(rows,name,period,now=new Date()){
   const start=new Date(now.getFullYear(),now.getMonth()-(period==='last'?1:0),1);
@@ -326,12 +347,18 @@ function Bank({dark,setMode}){
   const selectedIndex=useRef(0);
   selectedIndex.current=Math.max(0,index);
   const reduceMotion=useRef(false);
+  const headerGlow=useRef(new Animated.Value(1)).current;
   useEffect(()=>{
     let mounted=true;
     AccessibilityInfo.isReduceMotionEnabled().then(value=>{if(mounted)reduceMotion.current=value}).catch(()=>{});
     const sub=AccessibilityInfo.addEventListener('reduceMotionChanged',value=>{reduceMotion.current=value});
     return ()=>{mounted=false;sub.remove()};
   },[]);
+  useEffect(()=>{
+    const fade=Animated.timing(headerGlow,{toValue:tab==='Přehled'?1:0,duration:reduceMotion.current?0:230,useNativeDriver:true});
+    fade.start();
+    return ()=>fade.stop();
+  },[tab,headerGlow]);
   function go(next){
     const target=tabs.findIndex(([title])=>title===next);
     userDrag.current=false;
@@ -510,7 +537,7 @@ function Bank({dark,setMode}){
       }
       await save({...data,history,accounts:data.accounts.map(a=>a.name===name?{...a,balance,savings:pockets}:a)});
     }}/>}
-    {page==='Půjčka'&&<Loan account={account} lastBorrow={rows.find(r=>r.from==='#loan'&&r.to===name)?.id} action={action} run={run} apply={async(units,borrow,token,months)=>{
+    {page==='Půjčka'&&<Loan account={account} lastBorrow={rows.find(r=>r.from==='#loan'&&r.to===name)?.id} action={action} run={run} busy={busy} error={error} clearError={()=>setError('')} apply={async(units,borrow,token,months)=>{
       if(cloud){await result(borrow?cloud.rpc('koruna_planned_loan',{units,months,token}):cloud.rpc('koruna_loan',{units,borrow,token}));await refresh();return}
       if(data.history.some(r=>r.id===token))return;
       const delta=borrow?units:-units,debt=(account.debt||0)+delta,balance=account.balance+delta;
@@ -587,10 +614,14 @@ function Bank({dark,setMode}){
     {page==='Nastavení'&&<Settings dark={dark} setMode={setMode} action={action} run={run} name={name} go={go} balanceControls={<>{!editing&&action('Upravit zůstatek',editBalance,true)}{balanceForm}</>}/>}
     </>}</ScrollView>)}
   if(!introDone)return <Launch onDone={setIntroDone}/>;
-  return <SafeAreaView style={s.page}><StatusBar barStyle={dark?'light-content':'dark-content'}/>{account&&<View style={s.header}>
+  return <View style={s.page}>
+    {account&&<Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill,{opacity:headerGlow}]}>
+      <ScreenGlow variant="header"/>
+    </Animated.View>}
+    <SafeAreaView style={{flex:1}}><StatusBar barStyle={dark?'light-content':'dark-content'}/>{account&&<View style={s.header}>
     {inPager?<Pressable accessibilityLabel="Otevřít profil a nastavení" accessibilityRole="button" onPress={()=>go('Profil')}
       style={[s.identity,{flex:1,minWidth:0}]}><Avatar account={account}/><View style={{flex:1}}>
-        <Label>Koruna</Label><Text numberOfLines={1} style={s.h2}>@{name}</Text></View></Pressable>
+        <Label style={dark&&tab==='Přehled'&&s.headerGlowLabel}>Koruna</Label><Text numberOfLines={1} style={s.h2}>@{name}</Text></View></Pressable>
     :<Pressable accessibilityRole="button" onPress={()=>go(parents[tab]||'Přehled')} style={s.back}>
       <Text style={s.segmentOff}>‹  Zpět</Text></Pressable>}
     <Text style={s.tag}>{cloud?'SIMULÁTOR':'MÍSTNÍ DEMO'}</Text>
@@ -611,7 +642,8 @@ function Bank({dark,setMode}){
       {tab===title&&<Image source={tabGlow} resizeMode="stretch" fadeDuration={0} pointerEvents="none" accessible={false} style={s.tabGlow}/>}
       <Text style={[s.icon,tab===title&&s.activeCaption]}>{icon}</Text><Text style={[s.caption,tab===title&&s.activeCaption]}>{title}</Text>
     </Pressable>)}</View>}
-  </SafeAreaView>
+    </SafeAreaView>
+  </View>
 }
 export default function App(){
   const [dark,setDark]=useState(null);
@@ -638,6 +670,7 @@ export default function App(){
 const lightStyles=StyleSheet.create({
   page:{flex:1,backgroundColor:'#edf0fa'},
   header:{paddingHorizontal:20,paddingVertical:10,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:12},
+  headerGlowLabel:{color:'#dce8ff'},
   identity:{flexDirection:'row',alignItems:'center',gap:10},
   tag:{fontSize:10,letterSpacing:1,fontWeight:'800',backgroundColor:'#e0e5f8',color:'#3c4975',padding:9,borderRadius:11},
   body:{paddingHorizontal:19,paddingTop:10,paddingBottom:22,gap:15},
